@@ -161,7 +161,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version: "1.23.2"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -177,16 +177,21 @@ jobs:
       - name: Build Desktop Quick-Start Client (Windows)
         shell: bash
         run: |
-          go install github.com/wailsapp/wails/v2/cmd/wails@latest
+          set -euo pipefail
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.9.2
+          export PATH="$(cygpath -u "$(go env GOPATH)")/bin:$PATH"
           cd nrfr-client/frontend
           npm ci || npm install
+          npm run build
           cd ..
-          wails build -clean -ldflags "-X main.appVersion=${{ needs.build-android.outputs.version }}"
+          wails build -clean -skipbindings -ldflags "-X main.appVersion=${{ needs.build-android.outputs.version }}"
+          ls -la build/bin/
           mkdir -p release-desktop/resources
-          cp build/bin/nrfr-client.exe release-desktop/
+          cp build/bin/*.exe release-desktop/
           cp ../dist/nrfr-${{ needs.build-android.outputs.version }}.apk release-desktop/resources/nrfr.apk
           cp ../dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk release-desktop/resources/shizuku.apk
-          powershell -Command "Compress-Archive -Path release-desktop/* -DestinationPath ../dist/nrfr-client-windows-amd64-${{ needs.build-android.outputs.version }}.zip -Force"
+          ls -la release-desktop/ release-desktop/resources/
+          powershell -Command "Compress-Archive -Path 'release-desktop/*' -DestinationPath '../dist/nrfr-client-windows-amd64-${{ needs.build-android.outputs.version }}.zip' -Force"
 
       - name: Upload Desktop Artifact
         uses: actions/upload-artifact@v4
