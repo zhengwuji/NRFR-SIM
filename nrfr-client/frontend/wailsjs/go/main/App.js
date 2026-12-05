@@ -10,12 +10,24 @@ export function CheckNrfrUpdate() {
     return window['go']['main']['App']['CheckNrfrUpdate']();
 }
 
+export function ConnectWirelessADB(arg1) {
+    return window['go']['main']['App']['ConnectWirelessADB'](arg1);
+}
+
 export function GetAppVersion(arg1) {
     return window['go']['main']['App']['GetAppVersion'](arg1);
 }
 
+export function GetClientVersion() {
+    return window['go']['main']['App']['GetClientVersion']();
+}
+
 export function GetDevices() {
     return window['go']['main']['App']['GetDevices']();
+}
+
+export function GetSimStatus() {
+    return window['go']['main']['App']['GetSimStatus']();
 }
 
 export function InstallNrfr() {
@@ -24,6 +36,10 @@ export function InstallNrfr() {
 
 export function InstallShizuku() {
     return window['go']['main']['App']['InstallShizuku']();
+}
+
+export function PairWirelessADB(arg1, arg2) {
+    return window['go']['main']['App']['PairWirelessADB'](arg1, arg2);
 }
 
 export function SelectDevice(arg1) {

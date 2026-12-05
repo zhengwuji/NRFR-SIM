@@ -5,8 +5,16 @@
 # --- AIDL binder 桩:Parcel 反序列化按类名反射构造,禁止重命名/裁剪 ---
 -keep class com.android.internal.telephony.** { *; }
 -keep class android.telephony.TelephonyFrameworkInitializer { *; }
+-keep class android.os.TelephonyServiceManager** { *; }
+-keep class android.os.ServiceManager { *; }
 -keep class android.app.IActivityManager* { *; }
+-keep class android.app.IInstrumentationWatcher* { *; }
+-keep class android.app.IUiAutomationConnection { *; }
 -keep class android.app.UiAutomationConnection { *; }
+
+# --- Root app_process 入口与提权 Instrumentation ---
+-keep class com.github.nrfr.manager.RootCarrierConfigCli { public static void main(java.lang.String[]); }
+-keep class com.github.nrfr.manager.PrivilegedCarrierConfigInstrumentation { *; }
 
 # --- Shizuku ---
 -keep class rikka.shizuku.** { *; }

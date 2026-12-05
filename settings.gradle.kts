@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Nrfr"
-include(":app")
+include(":app", ":hidden-api")

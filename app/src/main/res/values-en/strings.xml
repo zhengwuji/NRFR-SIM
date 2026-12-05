@@ -1,46 +1,155 @@
 <resources>
     <string name="app_name">Nrfr</string>
 
+    <!-- Top bar & common -->
+    <string name="refresh">Refresh</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="delete">Delete</string>
+    <string name="clear">Clear</string>
+    <string name="search_hint">Search…</string>
+    <string name="backend_shizuku">Shizuku</string>
+    <string name="backend_root">Root</string>
+    <string name="switch_to_root">Switch to Root</string>
+    <string name="switch_to_shizuku">Switch to Shizuku</string>
+
     <!-- Main screen -->
     <string name="sim_card_select_label">Select SIM card</string>
     <string name="no_sim_detected">No SIM card detected</string>
     <string name="no_override_config">No override config</string>
-    <string name="config_read_error">Failed to read config. Please check that Shizuku is running</string>
-    <string name="current_config_title">Current config</string>
+    <string name="config_read_error">Failed to read config. Please check your privilege backend</string>
+    <string name="current_config_title">Current status &amp; diagnostics</string>
     <string name="loading">Loading…</string>
     <string name="country_code_select_label">Select country code</string>
+    <string name="country_not_set">Unchanged (keep default)</string>
     <string name="custom">Custom</string>
-    <string name="custom_country_code_label">Custom country code (2 letters)</string>
-    <string name="carrier_select_label">Select carrier</string>
+    <string name="custom_country_code_label">Custom country code (2 letters, e.g. JP)</string>
+    <string name="custom_country_code_error">Enter 2 ASCII letters (A-Z)</string>
+    <string name="carrier_select_label">Select carrier name (optional)</string>
+    <string name="carrier_not_set">Unchanged (keep default)</string>
     <string name="custom_carrier_name_label">Custom carrier name</string>
-    <string name="entry_country_code">Country code</string>
-    <string name="entry_carrier_name">Carrier name</string>
+    <string name="entry_country_code">Country override</string>
+    <string name="entry_carrier_name">Carrier override</string>
+    <string name="entry_features">Feature toggles</string>
+    <string name="entry_custom_count">Custom keys</string>
+    <string name="diag_effective_iso">App-visible ISO (simCountryIso)</string>
+    <string name="diag_network_iso">Network ISO (networkCountryIso)</string>
+    <string name="diag_mcc_mnc">SIM MCC/MNC</string>
+    <string name="diag_persistence_persistent">Persistent (survives reboot)</string>
+    <string name="diag_persistence_temporary">Session only (resets after reboot)</string>
+    <string name="diag_open_network_settings">Network settings</string>
+    <string name="diag_inspect_all_config">All system keys</string>
     <string name="reset_button">Reset</string>
     <string name="save_button">Apply</string>
     <string name="config_saved">Config applied</string>
+    <string name="config_saved_verified">Applied! Effective country ISO: %1$s</string>
+    <string name="config_saved_temporary">Applied (temporary only, resets on reboot)</string>
     <string name="config_reset">Config reset</string>
     <string name="save_failed">Apply failed: %1$s</string>
     <string name="reset_failed">Reset failed: %1$s</string>
     <string name="load_failed">Load failed: %1$s</string>
 
-    <!-- Shizuku -->
-    <string name="shizuku_required_title">Shizuku permission required</string>
-    <string name="shizuku_required_body">Please install and start Shizuku, then restart the app</string>
+    <!-- Pickers -->
+    <string name="country_picker_title">Select country / region</string>
+    <string name="country_section_popular">Popular</string>
+    <string name="country_section_other">Other regions</string>
+    <string name="carrier_picker_title">Select carrier</string>
+    <string name="carrier_section_matched">Recommended for selected country</string>
+    <string name="carrier_section_all">All carriers</string>
+    <string name="no_search_results">No matching results</string>
+
+    <!-- Advanced CarrierConfig flags -->
+    <string name="advanced_features_title">Advanced carrier toggles</string>
+    <string name="advanced_features_subtitle">Unlock VoLTE / VoWiFi / 5G / Hide roaming without root</string>
+    <string name="feature_volte_title">Unlock VoLTE toggle</string>
+    <string name="feature_volte_desc">Show Enhanced 4G LTE toggle and bypass provisioning check</string>
+    <string name="feature_vowifi_title">Unlock VoWiFi (Wi-Fi Calling)</string>
+    <string name="feature_vowifi_desc">Enable Wi-Fi calling and roaming preference toggles</string>
+    <string name="feature_5g_title">Unlock 5G NR (NSA + SA)</string>
+    <string name="feature_5g_desc">Enable both NSA and SA 5G NR carrier availability</string>
+    <string name="feature_vonr_title">Unlock 5G VoNR</string>
+    <string name="feature_vonr_desc">Enable and show Voice over 5G NR setting</string>
+    <string name="feature_hide_roaming_title">Hide roaming indicator</string>
+    <string name="feature_hide_roaming_desc">Force home network treatment when roaming with overseas SIM</string>
+    <string name="feature_network_mode_title">Show preferred network type</string>
+    <string name="feature_network_mode_desc">Unhide 5G/4G/3G preferred network mode selector</string>
+
+    <!-- Scenarios & Profiles -->
+    <string name="profiles_button">Presets &amp; Profiles</string>
+    <string name="profiles_dialog_title">Scenarios &amp; Saved Profiles</string>
+    <string name="profiles_tab_scenarios">Scenarios</string>
+    <string name="profiles_tab_saved">My Profiles</string>
+    <string name="profile_save_current">Save current config as profile</string>
+    <string name="profile_name_hint">Profile name</string>
+    <string name="profile_apply">Apply</string>
+    <string name="profile_saved_toast">Profile "%1$s" saved</string>
+    <string name="profile_applied_toast">Loaded "%1$s" into form. Tap Apply to activate</string>
+    <string name="profile_set_tile">Set as Tile default</string>
+    <string name="profile_is_tile">Tile default</string>
+    <string name="profile_empty">No saved profiles yet</string>
+    <string name="profile_export_json">Export JSON</string>
+    <string name="profile_import_json">Import JSON</string>
+    <string name="profile_export_copied">Profiles JSON copied to clipboard</string>
+    <string name="profile_import_hint">Paste profiles JSON</string>
+    <string name="profile_import_success">Imported %1$d profile(s)</string>
+    <string name="profile_import_failed">Import failed: %1$s</string>
+
+    <string name="scenario_tiktok_jp_title">TikTok Japan</string>
+    <string name="scenario_tiktok_jp_desc">Country JP + NTT docomo</string>
+    <string name="scenario_tiktok_us_title">TikTok US</string>
+    <string name="scenario_tiktok_us_desc">Country US + T-Mobile USA</string>
+    <string name="scenario_samsung_health_title">Samsung Health Unlock</string>
+    <string name="scenario_samsung_health_desc">Country US + AT&amp;T</string>
+    <string name="scenario_overseas_unlock_title">Overseas SIM All-in-One</string>
+    <string name="scenario_overseas_unlock_desc">VoLTE + VoWiFi + 5G NR + Hide roaming + Network mode</string>
+
+    <!-- Expert mode -->
+    <string name="expert_button">Expert</string>
+    <string name="expert_dialog_title">Expert Mode (Custom Keys &amp; Inspector)</string>
+    <string name="expert_tab_custom">Custom (%1$d)</string>
+    <string name="expert_tab_system">System Config</string>
+    <string name="expert_key_hint">CarrierConfig key (e.g. force_home_network_bool)</string>
+    <string name="expert_value_hint">Value (comma-separated for arrays)</string>
+    <string name="expert_add_entry">Add override</string>
+    <string name="expert_no_custom">No custom key overrides</string>
+    <string name="expert_copy_to_custom">Override</string>
+    <string name="expert_total_entries">%1$d total keys</string>
+
+    <!-- Shizuku / Root not ready -->
+    <string name="shizuku_required_title">Privilege backend required</string>
+    <string name="shizuku_status_not_installed">Shizuku is not installed. Install and start Shizuku (or use Sui / Root mode).</string>
+    <string name="shizuku_status_not_running">Shizuku is installed but not running. Open Shizuku and start it via Wireless Debugging or ADB.</string>
+    <string name="shizuku_status_permission_denied">Shizuku is running. Grant permission to Nrfr to continue.</string>
+    <string name="shizuku_action_download">Download Shizuku</string>
+    <string name="shizuku_action_open">Open Shizuku</string>
+    <string name="shizuku_action_grant">Grant Shizuku permission</string>
+    <string name="shizuku_action_recheck">Recheck</string>
+    <string name="root_action_use">Root detected — Use Root mode</string>
+    <string name="root_permission_failed">Root access denied. Make sure su permission is granted</string>
     <string name="shizuku_permission_toast">Shizuku permission is required to run</string>
     <string name="shizuku_not_installed_toast">Please install and start Shizuku first</string>
 
+    <!-- Quick Settings Tile -->
+    <string name="tile_label">SIM Country</string>
+    <string name="tile_backend_unavailable">Backend not ready</string>
+    <string name="tile_active_subtitle">Tap to reset</string>
+    <string name="tile_applied_profile">Tile applied "%1$s"</string>
+    <string name="tile_applied_default_jp">Tile applied default country JP</string>
+
     <!-- About -->
     <string name="about_title">About</string>
+    <string name="about_version">Version %1$s (%2$d)</string>
     <string name="back">Back</string>
     <string name="app_icon_desc">App icon</string>
     <string name="about_features_title">Features</string>
-    <string name="about_features_body">• Override SIM card country code to lift region restrictions in some apps\n• Better localization experience when using overseas SIM cards\n• Fix apps that detect the SIM region incorrectly\n• No root required, no system files modified, safe and reversible\n• Supports Android 8 and above\n• Supports dual SIM devices with per-slot config</string>
+    <string name="about_features_body">• Override SIM country code, carrier name, and advanced toggles (VoLTE / VoWiFi / 5G / Hide roaming) without root\n• Live diagnostics for effective simCountryIso and persistence verification\n• One-tap scenario presets, saved profiles with JSON export/import, and Expert key inspector\n• Supports both Shizuku (incl. Sui) and native Root backends, plus Quick Settings Tile\n• Supports Android 8–16 and multi-SIM per-slot overrides, fully reversible</string>
     <string name="about_author_title">Author</string>
-    <string name="about_author_name">Author: Antkites</string>
+    <string name="about_author_name">Original Author: Antkites</string>
     <string name="about_github">GitHub: Ackites</string>
     <string name="about_x">X (Twitter): @actkites</string>
     <string name="about_opensource_title">Open source</string>
-    <string name="about_opensource_body">This project is open source on GitHub</string>
+    <string name="about_opensource_body">Open source on GitHub under Apache-2.0 license</string>
     <string name="about_project_home">Visit project homepage</string>
-    <string name="about_copyright">© 2024 Antkites. All rights reserved.</string>
+    <string name="about_copyright">© 2024–2026 Nrfr Contributors. All rights reserved.</string>
 </resources>

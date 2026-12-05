@@ -183,6 +183,30 @@ wails build
 
 ## 📋 更新日志
 
+### v1.2.0（2026-12）
+
+**核心功能升级**
+
+- 新增进阶运营商开关：免 Root 解锁 VoLTE、VoWiFi、5G NR (NSA+SA)、VoNR、隐藏漫游标志（强制归属网）、显示首选网络类型
+- 新增 SIM 实时诊断与生效验证面板：直观展示 `simCountryIso`、`networkCountryIso`、`MCC/MNC`、覆盖明细与持久化状态，提供网络设置快捷跳转
+- 新增一键场景预设（TikTok 日本/美国、Samsung Health、海外卡全能解锁）与自定义方案管理（支持 JSON 导出/导入与磁贴默认方案）
+- 新增专家模式：支持浏览当前卡全部系统 CarrierConfig 键值（带搜索）并自由添加 Boolean / String / Int / Int[] / String[] 自定义覆盖
+- 新增通知栏下拉快捷磁贴（Quick Settings Tile），支持一键切换方案与还原
+- 支持 Shizuku（含 Sui）与原生 Root (`su`) 双特权后端，未就绪页提供安装/启动/授权/切 Root 引导
+
+**稳定性与体验修复**
+
+- 修复写入配置时互相清空原有覆盖的问题，切换 SIM 卡自动回填当前覆盖与开关状态
+- 提权 Instrumentation 接入同步结果监听（`IInstrumentationWatcher`），精准回传异常与持久化模式，消除误报成功
+- 修复主界面小屏/键盘遮挡、SIM 下拉框弹出「全选」气泡、关于页返回键直接退出、自定义国家码放行非 ASCII 字符等问题
+- 国家与运营商选择器全面支持搜索、国旗显示、跟随系统语言本地化，以及按所选国家智能推荐运营商
+- 新增 `:hidden-api` compileOnly stub 模块，标准 Android SDK 即可零配置本地编译
+
+**桌面端与 CI**
+
+- 桌面快速启动工具新增无线 ADB 配对/连接、手机 SIM 状态实时诊断，修复 ADB 未就绪与 Shizuku v13.6 检测兼容性
+- CI 支持固定 Release keystore Secrets、PR 校验与 Windows 桌面端自动编译打包发布
+
 ### v1.1.0（2026-09）
 
 **适配最新 Android 系统**

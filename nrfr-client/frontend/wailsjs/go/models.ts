@@ -53,5 +53,28 @@ export namespace main {
         }
     }
 
+    export class SimStatusInfo {
+        slot: number;
+        simIso: string;
+        networkIso: string;
+        carrierName: string;
+        mccMnc: string;
+        state: string;
+
+        static createFrom(source: any = {}) {
+            return new SimStatusInfo(source);
+        }
+
+        constructor(source: any = {}) {
+            if ('string' === typeof source) source = JSON.parse(source);
+            this.slot = source["slot"];
+            this.simIso = source["simIso"];
+            this.networkIso = source["networkIso"];
+            this.carrierName = source["carrierName"];
+            this.mccMnc = source["mccMnc"];
+            this.state = source["state"];
+        }
+    }
+
 }
 

@@ -1,46 +1,155 @@
 <resources>
     <string name="app_name">Nrfr</string>
 
+    <!-- 顶栏与通用 -->
+    <string name="refresh">刷新</string>
+    <string name="close">关闭</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确定</string>
+    <string name="delete">删除</string>
+    <string name="clear">清空</string>
+    <string name="search_hint">搜索…</string>
+    <string name="backend_shizuku">Shizuku</string>
+    <string name="backend_root">Root</string>
+    <string name="switch_to_root">切换 Root 模式</string>
+    <string name="switch_to_shizuku">切换 Shizuku 模式</string>
+
     <!-- 主界面 -->
-    <string name="sim_card_select_label">选择SIM卡</string>
+    <string name="sim_card_select_label">选择 SIM 卡</string>
     <string name="no_sim_detected">未检测到 SIM 卡</string>
     <string name="no_override_config">无覆盖配置</string>
-    <string name="config_read_error">配置读取失败,请检查 Shizuku 是否正常运行</string>
-    <string name="current_config_title">当前配置</string>
+    <string name="config_read_error">配置读取失败，请检查权限后端是否正常运行</string>
+    <string name="current_config_title">当前状态与诊断</string>
     <string name="loading">正在加载…</string>
     <string name="country_code_select_label">选择国家码</string>
+    <string name="country_not_set">不修改（保持原状）</string>
     <string name="custom">自定义</string>
-    <string name="custom_country_code_label">自定义国家码 (2位字母)</string>
-    <string name="carrier_select_label">选择运营商</string>
+    <string name="custom_country_code_label">自定义国家码（2位英文字母，如 JP）</string>
+    <string name="custom_country_code_error">请输入 2 位英文字母（A-Z）</string>
+    <string name="carrier_select_label">选择运营商名称（可选）</string>
+    <string name="carrier_not_set">不修改（保持原状）</string>
     <string name="custom_carrier_name_label">自定义运营商名称</string>
-    <string name="entry_country_code">国家码</string>
-    <string name="entry_carrier_name">运营商名称</string>
-    <string name="reset_button">还原设置</string>
+    <string name="entry_country_code">国家码覆盖</string>
+    <string name="entry_carrier_name">运营商名称覆盖</string>
+    <string name="entry_features">进阶开关</string>
+    <string name="entry_custom_count">自定义键值</string>
+    <string name="diag_effective_iso">应用识别国家码 (simCountryIso)</string>
+    <string name="diag_network_iso">基站网络国家码 (networkCountryIso)</string>
+    <string name="diag_mcc_mnc">SIM MCC/MNC</string>
+    <string name="diag_persistence_persistent">持久化（重启后保持）</string>
+    <string name="diag_persistence_temporary">仅本次开机有效（重启后恢复）</string>
+    <string name="diag_open_network_settings">网络设置</string>
+    <string name="diag_inspect_all_config">系统全部键值</string>
+    <string name="reset_button">还原默认</string>
     <string name="save_button">保存生效</string>
     <string name="config_saved">设置已保存</string>
+    <string name="config_saved_verified">设置已保存，当前识别国家码：%1$s</string>
+    <string name="config_saved_temporary">设置已保存（仅本次开机有效，重启后将还原）</string>
     <string name="config_reset">设置已还原</string>
-    <string name="save_failed">保存失败: %1$s</string>
-    <string name="reset_failed">还原失败: %1$s</string>
-    <string name="load_failed">加载失败: %1$s</string>
+    <string name="save_failed">保存失败：%1$s</string>
+    <string name="reset_failed">还原失败：%1$s</string>
+    <string name="load_failed">加载失败：%1$s</string>
 
-    <!-- Shizuku -->
-    <string name="shizuku_required_title">需要 Shizuku 权限</string>
-    <string name="shizuku_required_body">请安装并启用 Shizuku,然后重启应用</string>
+    <!-- 国家与运营商选择弹窗 -->
+    <string name="country_picker_title">选择国家 / 地区</string>
+    <string name="country_section_popular">常用地区</string>
+    <string name="country_section_other">其他地区</string>
+    <string name="carrier_picker_title">选择运营商</string>
+    <string name="carrier_section_matched">当前选中国家推荐</string>
+    <string name="carrier_section_all">全部地区运营商</string>
+    <string name="no_search_results">没有匹配的结果</string>
+
+    <!-- 进阶 CarrierConfig 开关 -->
+    <string name="advanced_features_title">进阶运营商开关</string>
+    <string name="advanced_features_subtitle">免 Root 解锁 VoLTE / VoWiFi / 5G / 隐藏漫游</string>
+    <string name="feature_volte_title">解锁 VoLTE 开关</string>
+    <string name="feature_volte_desc">强制显示高清语音开关并忽略运营商配置校验</string>
+    <string name="feature_vowifi_title">解锁 VoWiFi（Wi-Fi 通话）</string>
+    <string name="feature_vowifi_desc">显示 Wi-Fi 通话及漫游首选模式开关</string>
+    <string name="feature_5g_title">解锁 5G NR（NSA + SA）</string>
+    <string name="feature_5g_desc">允许系统启用 NSA 与 SA 5G 网络能力</string>
+    <string name="feature_vonr_title">解锁 5G VoNR 通话</string>
+    <string name="feature_vonr_desc">显示并启用 5G 新空口语音通话选项</string>
+    <string name="feature_hide_roaming_title">隐藏漫游标志（强制归属网）</string>
+    <string name="feature_hide_roaming_desc">海外卡国内漫游时按归属网络对待，隐藏 R 标识</string>
+    <string name="feature_network_mode_title">显示首选网络类型选择</string>
+    <string name="feature_network_mode_desc">解除运营商对 5G/4G/3G 首选网络切换菜单的隐藏</string>
+
+    <!-- 预设场景与配置方案 -->
+    <string name="profiles_button">场景与方案</string>
+    <string name="profiles_dialog_title">场景预设与我的方案</string>
+    <string name="profiles_tab_scenarios">一键场景</string>
+    <string name="profiles_tab_saved">我的方案</string>
+    <string name="profile_save_current">保存当前配置为方案</string>
+    <string name="profile_name_hint">方案名称</string>
+    <string name="profile_apply">套用</string>
+    <string name="profile_saved_toast">方案「%1$s」已保存</string>
+    <string name="profile_applied_toast">已填入方案「%1$s」，点击保存即可生效</string>
+    <string name="profile_set_tile">设为磁贴默认</string>
+    <string name="profile_is_tile">磁贴默认</string>
+    <string name="profile_empty">尚未保存任何自定义方案</string>
+    <string name="profile_export_json">导出 JSON</string>
+    <string name="profile_import_json">导入 JSON</string>
+    <string name="profile_export_copied">方案 JSON 已复制到剪贴板</string>
+    <string name="profile_import_hint">粘贴方案 JSON 内容</string>
+    <string name="profile_import_success">成功导入 %1$d 个方案</string>
+    <string name="profile_import_failed">导入失败：%1$s</string>
+
+    <string name="scenario_tiktok_jp_title">TikTok 日本区</string>
+    <string name="scenario_tiktok_jp_desc">国家码 JP + NTT docomo</string>
+    <string name="scenario_tiktok_us_title">TikTok 美国区</string>
+    <string name="scenario_tiktok_us_desc">国家码 US + T-Mobile USA</string>
+    <string name="scenario_samsung_health_title">Samsung Health 地区解锁</string>
+    <string name="scenario_samsung_health_desc">国家码 US + AT&amp;T</string>
+    <string name="scenario_overseas_unlock_title">海外卡全能解锁</string>
+    <string name="scenario_overseas_unlock_desc">VoLTE + VoWiFi + 5G NR + 隐藏漫游 + 首选网络菜单</string>
+
+    <!-- 专家模式 -->
+    <string name="expert_button">专家模式</string>
+    <string name="expert_dialog_title">专家模式（自定义键值 &amp; 系统查看器）</string>
+    <string name="expert_tab_custom">自定义覆盖 (%1$d)</string>
+    <string name="expert_tab_system">当前系统配置</string>
+    <string name="expert_key_hint">CarrierConfig 键名（如 force_home_network_bool）</string>
+    <string name="expert_value_hint">值（数组请用英文逗号分隔）</string>
+    <string name="expert_add_entry">添加覆盖项</string>
+    <string name="expert_no_custom">暂无自定义键值覆盖</string>
+    <string name="expert_copy_to_custom">加入覆盖</string>
+    <string name="expert_total_entries">共 %1$d 项配置</string>
+
+    <!-- Shizuku / Root 权限未就绪页 -->
+    <string name="shizuku_required_title">需要特权后端支持</string>
+    <string name="shizuku_status_not_installed">未检测到 Shizuku 应用，请先安装并启动 Shizuku（或使用 Sui / Root 模式）。</string>
+    <string name="shizuku_status_not_running">已安装 Shizuku，但服务尚未启动。请打开 Shizuku 并通过无线调试或电脑 ADB 启动服务。</string>
+    <string name="shizuku_status_permission_denied">Shizuku 正在运行，请授予本应用 Shizuku 权限以继续。</string>
+    <string name="shizuku_action_download">下载 Shizuku</string>
+    <string name="shizuku_action_open">打开 Shizuku</string>
+    <string name="shizuku_action_grant">授予 Shizuku 权限</string>
+    <string name="shizuku_action_recheck">重新检测</string>
+    <string name="root_action_use">检测到 Root，直接使用 Root 模式</string>
+    <string name="root_permission_failed">Root 权限获取失败，请确认已对本应用放行 su 授权</string>
     <string name="shizuku_permission_toast">需要 Shizuku 权限才能运行</string>
     <string name="shizuku_not_installed_toast">请先安装并启用 Shizuku</string>
 
+    <!-- 快捷磁贴 -->
+    <string name="tile_label">SIM 国家码</string>
+    <string name="tile_backend_unavailable">权限未就绪</string>
+    <string name="tile_active_subtitle">点击还原默认</string>
+    <string name="tile_applied_profile">已通过磁贴应用「%1$s」</string>
+    <string name="tile_applied_default_jp">已通过磁贴应用默认国家码 JP</string>
+
     <!-- 关于页 -->
     <string name="about_title">关于</string>
+    <string name="about_version">版本 %1$s (%2$d)</string>
     <string name="back">返回</string>
     <string name="app_icon_desc">应用图标</string>
     <string name="about_features_title">功能介绍</string>
-    <string name="about_features_body">• 修改 SIM 卡的国家码配置,可用于解除部分应用的地区限制\n• 帮助使用海外 SIM 卡时获得更好的本地化体验\n• 解决部分应用识别 SIM 卡地区错误的问题\n• 无需 Root 权限,无需修改系统文件,安全且可随时还原\n• 支持 Android 8 及以上系统版本\n• 支持双卡设备,可分别配置不同国家码</string>
+    <string name="about_features_body">• 免 Root 修改 SIM 卡国家码、运营商名称与进阶运营商开关（VoLTE / VoWiFi / 5G / 隐藏漫游）\n• 实时诊断 SIM 原始值与应用视角生效国家码，确认修改立即生效\n• 内置场景预设、方案管理与专家模式全量键值查看器\n• 支持 Shizuku（含 Sui）与原生 Root 双后端，附带下拉快捷磁贴\n• 支持 Android 8 ~ 16 及双卡/多卡分别配置，所有修改随时可还原</string>
     <string name="about_author_title">作者信息</string>
-    <string name="about_author_name">作者: Antkites</string>
+    <string name="about_author_name">原作者：Antkites</string>
     <string name="about_github">GitHub: Ackites</string>
     <string name="about_x">X (Twitter): @actkites</string>
     <string name="about_opensource_title">开源信息</string>
-    <string name="about_opensource_body">本项目已在 GitHub 开源</string>
+    <string name="about_opensource_body">本项目基于 Apache-2.0 协议在 GitHub 开源</string>
     <string name="about_project_home">访问项目主页</string>
-    <string name="about_copyright">© 2024 Antkites. All rights reserved.</string>
+    <string name="about_copyright">© 2024-2026 Nrfr Contributors. All rights reserved.</string>
 </resources>

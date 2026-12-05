@@ -6,13 +6,21 @@ export function CheckApps(): Promise<main.AppStatus>;
 
 export function CheckNrfrUpdate(): Promise<boolean>;
 
+export function ConnectWirelessADB(arg1: string): Promise<string>;
+
 export function GetAppVersion(arg1: string): Promise<string>;
 
+export function GetClientVersion(): Promise<string>;
+
 export function GetDevices(): Promise<Array<main.DeviceInfo>>;
+
+export function GetSimStatus(): Promise<Array<main.SimStatusInfo>>;
 
 export function InstallNrfr(): Promise<void>;
 
 export function InstallShizuku(): Promise<void>;
+
+export function PairWirelessADB(arg1: string, arg2: string): Promise<string>;
 
 export function SelectDevice(arg1: string): Promise<void>;
 

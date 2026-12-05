@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import type {DeviceInfo} from '../../types';
+import {ConnectWirelessADB, PairWirelessADB} from '../../../wailsjs/go/main/App';
 
 interface Props {
     devices: DeviceInfo[];
@@ -15,6 +16,11 @@ export const DeviceSelection: React.FC<Props> = ({devices, onSelect, onRefresh, 
     const [isConfirmed, setIsConfirmed] = useState(false);
     const [lastDevices, setLastDevices] = useState<DeviceInfo[]>([]);
     const [showLoading, setShowLoading] = useState(false);
+    const [showWireless, setShowWireless] = useState(false);
+    const [wirelessAddr, setWirelessAddr] = useState('');
+    const [pairCode, setPairCode] = useState('');
+    const [wirelessMsg, setWirelessMsg] = useState('');
+    const [wirelessBusy, setWirelessBusy] = useState(false);
     const loadingTimer = useRef<ReturnType<typeof setTimeout>>(null);
 
     // 处理加载状态的延迟显示
@@ -242,30 +248,89 @@ export const DeviceSelection: React.FC<Props> = ({devices, onSelect, onRefresh, 
             )}
 
             {/* 刷新按钮 */}
-            <button
-                className="w-full mt-2 p-2 text-blue-500 hover:text-blue-600 text-sm flex items-center justify-center"
-                onClick={() => {
-                    setIsOpen(false);
-                    onRefresh();
-                }}
-                disabled={showLoading || isConfirmed}
-            >
-                {showLoading ? (
-                    <>
-                        <div className="animate-spin mr-2">
-                            <svg className="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                                        strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor"
-                                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                        </div>
-                        正在检测设备...
-                    </>
-                ) : (
-                    '刷新设备列表'
-                )}
-            </button>
+            <div className="flex items-center justify-between gap-2 mt-2">
+                <button
+                    className="flex-1 p-2 text-blue-500 hover:text-blue-600 text-sm flex items-center justify-center"
+                    onClick={() => {
+                        setIsOpen(false);
+                        onRefresh();
+                    }}
+                    disabled={showLoading || isConfirmed}
+                >
+                    {showLoading ? '正在检测设备...' : '刷新设备列表'}
+                </button>
+                <button
+                    type="button"
+                    className="p-2 text-gray-600 hover:text-blue-600 text-sm"
+                    onClick={() => setShowWireless(v => !v)}
+                    disabled={isConfirmed}
+                >
+                    {showWireless ? '收起无线 ADB' : '无线 ADB 连接'}
+                </button>
+            </div>
+
+            {showWireless && !isConfirmed && (
+                <div className="p-3 bg-white/50 rounded-lg space-y-2 text-sm">
+                    <input
+                        type="text"
+                        className="w-full p-2 bg-white/80 rounded border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        placeholder="IP:端口（如 192.168.1.5:5555）"
+                        value={wirelessAddr}
+                        onChange={(e) => setWirelessAddr(e.target.value)}
+                    />
+                    <input
+                        type="text"
+                        className="w-full p-2 bg-white/80 rounded border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        placeholder="6 位配对码（仅首次配对需要）"
+                        value={pairCode}
+                        onChange={(e) => setPairCode(e.target.value)}
+                    />
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            className="flex-1 py-1.5 px-3 bg-indigo-500 hover:bg-indigo-600 text-white rounded disabled:opacity-50"
+                            disabled={wirelessBusy || !wirelessAddr || !pairCode}
+                            onClick={async () => {
+                                setWirelessBusy(true);
+                                setWirelessMsg('');
+                                try {
+                                    const res = await PairWirelessADB(wirelessAddr, pairCode);
+                                    setWirelessMsg(res || '配对成功');
+                                } catch (e: any) {
+                                    setWirelessMsg(e?.message || String(e));
+                                } finally {
+                                    setWirelessBusy(false);
+                                }
+                            }}
+                        >
+                            配对
+                        </button>
+                        <button
+                            type="button"
+                            className="flex-1 py-1.5 px-3 bg-blue-500 hover:bg-blue-600 text-white rounded disabled:opacity-50"
+                            disabled={wirelessBusy || !wirelessAddr}
+                            onClick={async () => {
+                                setWirelessBusy(true);
+                                setWirelessMsg('');
+                                try {
+                                    const res = await ConnectWirelessADB(wirelessAddr);
+                                    setWirelessMsg(res || '连接成功');
+                                    onRefresh();
+                                } catch (e: any) {
+                                    setWirelessMsg(e?.message || String(e));
+                                } finally {
+                                    setWirelessBusy(false);
+                                }
+                            }}
+                        >
+                            连接
+                        </button>
+                    </div>
+                    {wirelessMsg && (
+                        <div className="text-xs text-gray-700 break-all">{wirelessMsg}</div>
+                    )}
+                </div>
+            )}
         </div>
     );
 };

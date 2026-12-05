@@ -1,11 +1,19 @@
-name: Build APK
+name: Build & Release
 
-# 每次代码变动(push)自动编译 APK 并发布到 Releases;
-# 仅修改 README/文档不触发。手动触发(workflow_dispatch)始终可用。
+# 仅推送到 main 分支或打 tag 时自动编译并发布到 Releases；
+# Pull Request 仅做编译与单元测试校验，不发布 Release。
 on:
   push:
     branches:
-      - "**"
+      - main
+    tags:
+      - "v*"
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    branches:
+      - main
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -14,9 +22,8 @@ on:
 permissions:
   contents: write
 
-# 同一分支的新 push 会取消仍在运行的旧构建
 concurrency:
-  group: build-apk-${{ github.ref }}
+  group: build-release-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -26,15 +33,16 @@ env:
   SHIZUKU_SHA256: "6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f"
 
 jobs:
-  build:
+  build-android:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 版本单源:基础版本号取自 gradle.properties;
-      # push 构建追加构建号(如 1.1.0-r42),tag 构建直接用 tag 名。
       - name: Resolve Version
         id: version
         shell: bash
@@ -53,9 +61,7 @@ jobs:
           echo "code=${VERSION_CODE}" >> $GITHUB_OUTPUT
           echo "Building ${VERSION} (versionCode ${VERSION_CODE})"
 
-      # 生成中文更新内容:取上个 tag 以来的提交(排除 ci:/docs: 提交)
       - name: Generate Changelog
-        id: changelog
         shell: bash
         run: |
           PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
@@ -82,14 +88,9 @@ jobs:
             echo ""
             echo "## 📲 安装说明"
             echo ""
-            echo "1. 下载下方的 \`nrfr-${{ steps.version.outputs.version }}.apk\` 安装到手机"
-            echo "2. 安装并启动 [Shizuku](https://github.com/RikkaApps/Shizuku/releases/latest),按应用内提示完成授权"
-            echo "3. 打开 Nrfr,选择 SIM 卡并设置目标国家码,点击「保存生效」"
-            echo ""
-            echo "详细说明见项目 README。"
+            echo "1. 手机直装：下载 \`nrfr-${{ steps.version.outputs.version }}.apk\`，搭配 Shizuku（或 Root）使用"
+            echo "2. 电脑一键安装：下载 \`nrfr-client-windows-amd64-${{ steps.version.outputs.version }}.zip\` 解压运行"
           } > 更新内容.md
-          echo "---- 更新内容.md ----"
-          cat 更新内容.md
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -97,39 +98,44 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      # 提供确定版本的 Gradle,不依赖 runner 预装
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
 
-      # runner 自带 Android SDK(含 cmdline-tools);
-      # 不用 android-actions/setup-android,它在 2025 镜像上会安装已废除的 tools 包而失败。
-      # 这里直接用 sdkmanager 安装 android-36 平台并预接受许可。
       - name: Install Android Platform
         shell: bash
         run: |
           SDKROOT=$(cygpath -u "$ANDROID_HOME")
           SDKMANAGER=$(ls "$SDKROOT"/cmdline-tools/*/bin/sdkmanager.bat 2>/dev/null | sort -V | tail -n 1)
-          echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" > /dev/null
 
-      # 用含隐藏 API 的 android.jar 覆盖官方 jar(compileSdk 36 / Android 16)
-      - name: Patch android.jar with hidden APIs
+      # 若在仓库 Secrets 中配置了固定签名（推荐，确保不同 Release 可覆盖升级），自动还原 keystore.properties
+      - name: Decode Release Keystore (Optional)
+        if: env.KEYSTORE_BASE64 != ''
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=${KEYSTORE_PASSWORD}"
+            echo "keyAlias=${KEY_ALIAS}"
+            echo "keyPassword=${KEY_PASSWORD}"
+          } > keystore.properties
+
+      - name: Run Unit Tests & Build Release APK
         shell: bash
         run: |
-          SDKROOT=$(cygpath -u "$ANDROID_HOME")
-          curl -L https://raw.githubusercontent.com/Reginer/aosp-android-jar/refs/heads/main/android-36/android.jar \
-            -o "$SDKROOT/platforms/android-36/android.jar"
-          ls -l "$SDKROOT/platforms/android-36/android.jar"
+          gradle testDebugUnitTest assembleRelease --no-daemon \
+            -PAPP_VERSION_NAME=${{ steps.version.outputs.version }} \
+            -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
 
-      # 构建 release APK(无 keystore 时 build.gradle.kts 自动回退 debug 签名)
-      - name: Build APK
-        run: gradle assembleRelease --no-daemon -PAPP_VERSION_NAME=${{ steps.version.outputs.version }} -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
-        shell: bash
-
-      # 下载固定版本 Shizuku 并校验 SHA-256(打包进附件目录,便于一起分发)
       - name: Download Shizuku APK
         shell: bash
         run: |
@@ -137,20 +143,81 @@ jobs:
           curl -L "https://github.com/RikkaApps/Shizuku/releases/download/v${{ env.SHIZUKU_VERSION }}/${{ env.SHIZUKU_APK }}" \
             -o dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk
           echo "${{ env.SHIZUKU_SHA256 }}  dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk" | sha256sum -c -
+          cp app/build/outputs/apk/release/app-release.apk dist/nrfr-${{ steps.version.outputs.version }}.apk
+          cp 更新内容.md dist/更新内容.md
 
-      - name: Stage APK
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-dist
+          path: dist/
+
+  build-desktop:
+    needs: build-android
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download Android Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-dist
+          path: dist
+
+      - name: Build Desktop Quick-Start Client (Windows)
         shell: bash
         run: |
-          cp app/build/outputs/apk/release/app-release.apk nrfr-${{ steps.version.outputs.version }}.apk
+          go install github.com/wailsapp/wails/v2/cmd/wails@latest
+          cd nrfr-client/frontend
+          npm ci || npm install
+          cd ..
+          wails build -clean -ldflags "-X main.appVersion=${{ needs.build-android.outputs.version }}"
+          mkdir -p release-desktop/resources
+          cp build/bin/nrfr-client.exe release-desktop/
+          cp ../dist/nrfr-${{ needs.build-android.outputs.version }}.apk release-desktop/resources/nrfr.apk
+          cp ../dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk release-desktop/resources/shizuku.apk
+          powershell -Command "Compress-Archive -Path release-desktop/* -DestinationPath ../dist/nrfr-client-windows-amd64-${{ needs.build-android.outputs.version }}.zip -Force"
+
+      - name: Upload Desktop Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-dist
+          path: dist/nrfr-client-windows-amd64-*.zip
+
+  release:
+    if: github.event_name != 'pull_request'
+    needs: [build-android, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-dist
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-dist
+          path: dist
 
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: Nrfr ${{ steps.version.outputs.version }}
-          body_path: 更新内容.md
+          tag_name: v${{ needs.build-android.outputs.version }}
+          name: Nrfr ${{ needs.build-android.outputs.version }}
+          body_path: dist/更新内容.md
           files: |
-            nrfr-${{ steps.version.outputs.version }}.apk
+            dist/nrfr-${{ needs.build-android.outputs.version }}.apk
             dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk
+            dist/nrfr-client-windows-amd64-${{ needs.build-android.outputs.version }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
