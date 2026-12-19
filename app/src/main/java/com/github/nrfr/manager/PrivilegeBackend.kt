@@ -29,6 +29,14 @@ object PrivilegeBackend {
 
     @Volatile
     private var cachedRootAvailable: Boolean? = null
+    private val rootCacheLock = Any()
+    private val rootProbeLock = Any()
+
+    fun invalidateRootCache() {
+        synchronized(rootCacheLock) {
+            cachedRootAvailable = null
+        }
+    }
 
     fun isShizukuInstalled(context: Context): Boolean {
         return try {
@@ -66,6 +74,7 @@ object PrivilegeBackend {
             .edit()
             .putBoolean(KEY_PREFER_ROOT, preferRoot)
             .apply()
+        invalidateRootCache()
     }
 
     /** 快速检查系统是否存在 su 二进制（不触发授权弹窗）。 */
@@ -87,39 +96,47 @@ object PrivilegeBackend {
     /** 实际探测 su 权限是否已授予（会触发 su 授权弹窗，应在 IO 线程调用）。 */
     fun probeRootAccess(forceRefresh: Boolean = false): Boolean {
         if (!forceRefresh) {
-            cachedRootAvailable?.let { return it }
-        }
-        val ok = try {
-            val process = ProcessBuilder("su", "-c", "id")
-                .redirectErrorStream(true)
-                .start()
-            val finished = process.waitFor(5, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                false
-            } else {
-                val out = process.inputStream.bufferedReader().readText()
-                process.exitValue() == 0 && out.contains("uid=0")
+            synchronized(rootCacheLock) {
+                cachedRootAvailable?.let { return it }
             }
-        } catch (_: Exception) {
-            false
         }
-        cachedRootAvailable = ok
-        return ok
+        synchronized(rootProbeLock) {
+            if (!forceRefresh) {
+                synchronized(rootCacheLock) {
+                    cachedRootAvailable?.let { return it }
+                }
+            }
+            val ok = try {
+                val process = ProcessBuilder("su", "-c", "id")
+                    .redirectErrorStream(true)
+                    .start()
+                val finished = process.waitFor(5, TimeUnit.SECONDS)
+                if (!finished) {
+                    process.destroyForcibly()
+                    false
+                } else {
+                    val out = process.inputStream.bufferedReader().readText()
+                    process.exitValue() == 0 && out.contains("uid=0")
+                }
+            } catch (_: Exception) {
+                false
+            }
+            synchronized(rootCacheLock) {
+                cachedRootAvailable = ok
+            }
+            return ok
+        }
     }
 
     fun resolveActiveBackend(context: Context): ActiveBackend {
-        val shizukuReady = getShizukuState(context) == ShizukuState.READY
         val preferRoot = isPreferRoot(context)
-        if (preferRoot && cachedRootAvailable == true) {
-            return ActiveBackend.ROOT
+        if (preferRoot) {
+            val cached = synchronized(rootCacheLock) { cachedRootAvailable }
+            if (cached == true) return ActiveBackend.ROOT
+            // 缓存为空时必须先完成 Root 探测，避免磁贴/后台任务静默回退到 Shizuku。
+            if (cached == null && probeRootAccess()) return ActiveBackend.ROOT
         }
-        if (shizukuReady) {
-            return ActiveBackend.SHIZUKU
-        }
-        if (preferRoot && probeRootAccess()) {
-            return ActiveBackend.ROOT
-        }
+        if (getShizukuState(context) == ShizukuState.READY) return ActiveBackend.SHIZUKU
         return ActiveBackend.NONE
     }
 }

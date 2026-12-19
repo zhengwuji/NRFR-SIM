@@ -2,13 +2,20 @@ package com.github.nrfr.model
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 enum class ConfigValueType {
     STRING,
     BOOLEAN,
     INT,
+    LONG,
+    DOUBLE,
     STRING_ARRAY,
-    INT_ARRAY
+    INT_ARRAY,
+    LONG_ARRAY,
+    DOUBLE_ARRAY,
+    PERSISTABLE_BUNDLE,
+    UNSUPPORTED
 }
 
 data class ConfigEntry(
@@ -57,6 +64,12 @@ data class SimCardInfo(
     val networkCountryIso: String = "",
     val simOperator: String = "",
     val simOperatorName: String = "",
+    val iccid: String = "",
+    val spn: String = "",
+    val gid1: String = "",
+    val voiceRoaming: Boolean = false,
+    val dataRoaming: Boolean = false,
+    val networkType: Int = -1,
     val currentConfig: Map<String, String> = emptyMap(),
     val enabledFeatureIds: Set<String> = emptySet(),
     val customOverrides: List<ConfigEntry> = emptyList(),
@@ -77,6 +90,14 @@ data class SimCardInfo(
                 simOperator.ifBlank { "Sub $subId" }
             }
         }
+
+    val maskedIccid: String
+        get() {
+            val value = iccid.trim()
+            if (value.isEmpty()) return "-"
+            if (value.length <= 4) return "****"
+            return "****" + value.takeLast(4)
+        }
 }
 
 data class CarrierProfile(
@@ -85,7 +106,8 @@ data class CarrierProfile(
     val countryCode: String = "",
     val carrierName: String = "",
     val featureIds: Set<String> = emptySet(),
-    val customEntries: List<ConfigEntry> = emptyList()
+    val customEntries: List<ConfigEntry> = emptyList(),
+    val mergeExisting: Boolean = true
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -96,13 +118,16 @@ data class CarrierProfile(
         put("customEntries", JSONArray().apply {
             customEntries.forEach { put(it.toJson()) }
         })
+        put("mergeExisting", mergeExisting)
     }
 
     companion object {
+        fun newId(): String = "profile_${UUID.randomUUID()}"
+
         fun fromJson(obj: JSONObject): CarrierProfile? {
             val name = obj.optString("name").trim()
             if (name.isEmpty()) return null
-            val id = obj.optString("id").ifBlank { "profile_${System.currentTimeMillis()}" }
+            val id = obj.optString("id").ifBlank { newId() }
             val features = mutableSetOf<String>()
             obj.optJSONArray("featureIds")?.let { arr ->
                 for (i in 0 until arr.length()) {
@@ -121,7 +146,8 @@ data class CarrierProfile(
                 countryCode = obj.optString("countryCode", "").uppercase(),
                 carrierName = obj.optString("carrierName", ""),
                 featureIds = features,
-                customEntries = custom
+                customEntries = custom,
+                mergeExisting = obj.optBoolean("mergeExisting", true)
             )
         }
     }

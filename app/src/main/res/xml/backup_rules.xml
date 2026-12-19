@@ -1,14 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older that API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- 方案库、偏好与原始配置快照随备份迁移 -->
+    <include domain="sharedpref" path="."/>
+    <!-- 覆盖配置与 ICCID/subId 绑定强依赖当前设备，不参与跨设备恢复 -->
+    <exclude domain="sharedpref" path="nrfr_overrides_v2.xml"/>
 </full-backup-content>

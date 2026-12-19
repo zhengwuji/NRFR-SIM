@@ -101,13 +101,15 @@ object PrivilegedCarrierConfigRunner {
         }
 
         val result = resultBundleRef.get()
-        if (result != null && !result.getBoolean(RESULT_OK, false)) {
+            ?: throw IllegalStateException("Privileged carrier config runner returned no result bundle")
+        if (!result.getBoolean(RESULT_OK, false)) {
             val err = result.getString(RESULT_ERROR).orEmpty().ifBlank { "Privileged override failed" }
             throw IllegalStateException(err)
         }
-        return RunnerResult(
-            persistent = result?.getBoolean(RESULT_PERSISTENT, true) ?: true
-        )
+        if (!result.containsKey(RESULT_PERSISTENT)) {
+            throw IllegalStateException("Privileged carrier config runner returned no persistence status")
+        }
+        return RunnerResult(persistent = result.getBoolean(RESULT_PERSISTENT, false))
     }
 }
 
@@ -143,7 +145,8 @@ class PrivilegedCarrierConfigInstrumentation : Instrumentation() {
                 overrideCarrierConfig(subId, bundle, persistent = true)
                 out.putBoolean(RESULT_OK, true)
                 out.putBoolean(RESULT_PERSISTENT, true)
-            } catch (_: SecurityException) {
+            } catch (e: SecurityException) {
+                if (!isPermissionFailure(e)) throw e
                 overrideCarrierConfig(subId, bundle, persistent = false)
                 out.putBoolean(RESULT_OK, true)
                 out.putBoolean(RESULT_PERSISTENT, false)
@@ -157,6 +160,22 @@ class PrivilegedCarrierConfigInstrumentation : Instrumentation() {
             }
             finish(0, out)
         }
+    }
+
+    private fun isPermissionFailure(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is SecurityException) return true
+            val msg = cur.message.orEmpty()
+            if (msg.contains("Permission Denial", ignoreCase = true) ||
+                msg.contains("MODIFY_PHONE_STATE", ignoreCase = true) ||
+                msg.contains("not allowed", ignoreCase = true) ||
+                msg.contains("cannot be invoked by shell", ignoreCase = true) ||
+                msg.contains("Permission denied", ignoreCase = true)
+            ) return true
+            cur = cur.cause
+        }
+        return false
     }
 
     private fun overrideCarrierConfig(

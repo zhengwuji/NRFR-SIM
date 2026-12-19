@@ -23,6 +23,9 @@ object CarrierFeatureFlags {
     const val ID_VONR = "vonr"
     const val ID_HIDE_ROAMING = "hide_roaming"
     const val ID_SHOW_NETWORK_MODE = "show_network_mode"
+    const val ID_ROAMING_WIFICALLING = "roaming_wificalling"
+    const val ID_IMS_ENHANCE = "ims_enhance"
+    const val ID_HIDE_ROAMING_INDICATOR = "hide_roaming_indicator"
 
     val all: List<FeatureFlag> = listOf(
         FeatureFlag(
@@ -80,6 +83,40 @@ object CarrierFeatureFlags {
             entries = listOf(
                 ConfigEntry("hide_preferred_network_type_bool", ConfigValueType.BOOLEAN, "false"),
                 ConfigEntry("world_phone_bool", ConfigValueType.BOOLEAN, "true")
+            )
+        ),
+        FeatureFlag(
+            id = ID_ROAMING_WIFICALLING,
+            titleRes = R.string.feature_vowifi_roaming_title,
+            descRes = R.string.feature_vowifi_roaming_desc,
+            entries = listOf(
+                // Verified against android-36 CarrierConfigManager public constants.
+                ConfigEntry("carrier_volte_available_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("carrier_volte_provisioned_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("carrier_wfc_ims_available_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("carrier_default_wfc_ims_enabled_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("editable_wfc_roaming_mode_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("use_wfc_home_network_mode_in_roaming_network_bool", ConfigValueType.BOOLEAN, "true")
+            )
+        ),
+        FeatureFlag(
+            id = ID_IMS_ENHANCE,
+            titleRes = R.string.feature_ims_enhance_title,
+            descRes = R.string.feature_ims_enhance_desc,
+            entries = listOf(
+                ConfigEntry("carrier_allow_turnoff_ims_bool", ConfigValueType.BOOLEAN, "false"),
+                ConfigEntry("carrier_cross_sim_ims_available_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("show_ims_registration_status_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("support_emergency_sms_over_ims_bool", ConfigValueType.BOOLEAN, "true"),
+                ConfigEntry("carrier_use_ims_first_for_emergency_bool", ConfigValueType.BOOLEAN, "true")
+            )
+        ),
+        FeatureFlag(
+            id = ID_HIDE_ROAMING_INDICATOR,
+            titleRes = R.string.feature_hide_roaming_indicator_title,
+            descRes = R.string.feature_hide_roaming_indicator_desc,
+            entries = listOf(
+                ConfigEntry("show_roaming_indicator_bool", ConfigValueType.BOOLEAN, "false")
             )
         )
     )

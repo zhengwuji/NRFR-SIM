@@ -1,6 +1,10 @@
 package com.github.nrfr.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -12,10 +16,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -34,15 +40,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.nrfr.R
+import com.github.nrfr.data.AppSettings
 import com.github.nrfr.data.CarrierFeatureFlags
 import com.github.nrfr.data.CountryPresets
 import com.github.nrfr.data.OverrideStore
 import com.github.nrfr.data.PresetCarriers
 import com.github.nrfr.manager.ActiveBackend
 import com.github.nrfr.manager.CarrierConfigManager
+import com.github.nrfr.manager.DiagnosticReport
 import com.github.nrfr.model.ConfigEntry
 import com.github.nrfr.model.PersistenceMode
 import com.github.nrfr.model.SimCardInfo
+import com.github.nrfr.service.ShortcutHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,6 +59,8 @@ import kotlinx.coroutines.withContext
 
 private const val REFRESH_INTERVAL_MS = 200L
 private const val REFRESH_TIMEOUT_MS = 2500L
+private const val ROOT_REFRESH_INTERVAL_MS = 600L
+private const val ROOT_REFRESH_MAX_ATTEMPTS = 3
 
 private enum class WorkingAction {
     NONE,
@@ -85,14 +96,17 @@ fun MainScreen(
     var customCarrierName by remember { mutableStateOf("") }
     var selectedFeatures by remember { mutableStateOf<Set<String>>(emptySet()) }
     var customEntries by remember { mutableStateOf<List<ConfigEntry>>(emptyList()) }
+    var mergeExisting by remember { mutableStateOf(true) }
 
     // 弹窗与折叠状态
     var isSimCardMenuExpanded by remember { mutableStateOf(false) }
     var showCountryPicker by remember { mutableStateOf(false) }
     var showCarrierPicker by remember { mutableStateOf(false) }
     var showProfilesDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var expertDialogInitialTab by remember { mutableStateOf<Int?>(null) }
     var isAdvancedExpanded by remember { mutableStateOf(false) }
+    var isRefreshingCarrierConfig by remember { mutableStateOf(false) }
 
     var workingAction by remember { mutableStateOf(WorkingAction.NONE) }
     var lastHydratedSubId by remember { mutableStateOf<Int?>(null) }
@@ -132,6 +146,7 @@ fun MainScreen(
 
         selectedFeatures = card.enabledFeatureIds.ifEmpty { stored.featureIds }
         customEntries = card.customOverrides.ifEmpty { stored.customEntries }
+        mergeExisting = stored.mergeExisting
         lastHydratedSubId = card.subId
     }
 
@@ -166,13 +181,22 @@ fun MainScreen(
 
     suspend fun refreshAfterWrite(
         targetSubId: Int,
+        rootMode: Boolean,
         predicate: (SimCardInfo) -> Boolean
     ): SimCardInfo? {
         return withContext(Dispatchers.IO) {
             val deadline = System.currentTimeMillis() + REFRESH_TIMEOUT_MS
             var latest: List<SimCardInfo> = emptyList()
-            while (System.currentTimeMillis() < deadline) {
-                delay(REFRESH_INTERVAL_MS)
+            var attempts = 0
+            while (true) {
+                if (rootMode) {
+                    if (attempts >= ROOT_REFRESH_MAX_ATTEMPTS) break
+                    delay(ROOT_REFRESH_INTERVAL_MS)
+                } else {
+                    if (System.currentTimeMillis() >= deadline) break
+                    delay(REFRESH_INTERVAL_MS)
+                }
+                attempts++
                 latest = CarrierConfigManager.getSimCards(context)
                 val card = latest.find { it.subId == targetSubId }
                 if (card != null && predicate(card)) {
@@ -180,7 +204,9 @@ fun MainScreen(
                     return@withContext card
                 }
             }
-            latest = CarrierConfigManager.getSimCards(context)
+            if (!rootMode) {
+                latest = CarrierConfigManager.getSimCards(context)
+            }
             simCards = latest
             latest.find { it.subId == targetSubId }
         }
@@ -210,10 +236,28 @@ fun MainScreen(
                 customEntries.isNotEmpty()
             )
 
+    fun buildDiagnosticReport(): String {
+        val version = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "1.3.0"
+        val backendLabel = context.getString(
+            if (activeBackend == ActiveBackend.ROOT) R.string.backend_root else R.string.backend_shizuku
+        )
+        return DiagnosticReport.formatReport(
+            cards = simCards,
+            backendLabel = backendLabel,
+            androidRelease = Build.VERSION.RELEASE,
+            sdkInt = Build.VERSION.SDK_INT,
+            appVersion = version
+        )
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
+        // 底部栏自行处理导航栏 inset，避免 Scaffold 默认 inset 与 navigationBarsPadding 重复叠加
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
@@ -247,6 +291,9 @@ fun MainScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSettingsDialog = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings_title))
+                    }
                     IconButton(
                         onClick = { scope.launch { reload(forceHydrate = false) } },
                         enabled = !isLoading && workingAction == WorkingAction.NONE
@@ -276,9 +323,17 @@ fun MainScreen(
                                 workingAction = WorkingAction.RESETTING
                                 try {
                                     withContext(Dispatchers.IO) {
-                                        CarrierConfigManager.resetCarrierConfigWithResult(context, simCard.subId)
+                                        CarrierConfigManager.resetCarrierConfigWithResult(
+                                            context = context,
+                                            subId = simCard.subId,
+                                            iccid = simCard.iccid,
+                                            slot = simCard.slot
+                                        )
                                     }
-                                    val updated = refreshAfterWrite(simCard.subId) { it.currentConfig.isEmpty() }
+                                    val updated = refreshAfterWrite(
+                                        targetSubId = simCard.subId,
+                                        rootMode = activeBackend == ActiveBackend.ROOT
+                                    ) { it.currentConfig.isEmpty() }
                                     if (updated != null) {
                                         hydrateFormFromCard(updated)
                                     } else {
@@ -289,6 +344,7 @@ fun MainScreen(
                                         customCarrierName = ""
                                         selectedFeatures = emptySet()
                                         customEntries = emptyList()
+                                        mergeExisting = true
                                     }
                                     Toast.makeText(context, R.string.config_reset, Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
@@ -330,10 +386,15 @@ fun MainScreen(
                                             carrierName = effectiveCarrierName,
                                             featureIds = selectedFeatures,
                                             customEntries = customEntries,
-                                            mergeExisting = false
+                                            mergeExisting = mergeExisting,
+                                            iccid = simCard.iccid,
+                                            slot = simCard.slot
                                         )
                                     }
-                                    val updated = refreshAfterWrite(simCard.subId) { card ->
+                                    val updated = refreshAfterWrite(
+                                        targetSubId = simCard.subId,
+                                        rootMode = activeBackend == ActiveBackend.ROOT
+                                    ) { card ->
                                         val countryOk = effectiveCountryCode.isEmpty() ||
                                             card.currentConfig[SimCardInfo.Key.COUNTRY_CODE]
                                                 .equals(effectiveCountryCode, ignoreCase = true) ||
@@ -408,6 +469,10 @@ fun MainScreen(
             selectedSimCard?.let { simCard ->
                 CurrentConfigDiagnosticCard(
                     simCard = simCard,
+                    backendLabel = stringResource(
+                        if (activeBackend == ActiveBackend.ROOT) R.string.backend_root else R.string.backend_shizuku
+                    ),
+                    isRefreshingCarrierConfig = isRefreshingCarrierConfig,
                     onOpenNetworkSettings = {
                         val intents = listOf(
                             Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
@@ -418,7 +483,60 @@ fun MainScreen(
                             if (runCatching { context.startActivity(intent) }.isSuccess) break
                         }
                     },
-                    onInspectAllConfig = { expertDialogInitialTab = 1 }
+                    onInspectAllConfig = { expertDialogInitialTab = 1 },
+                    onRefreshCarrierConfig = {
+                        if (!isRefreshingCarrierConfig) {
+                            scope.launch {
+                                isRefreshingCarrierConfig = true
+                                try {
+                                    val refreshed = withContext(Dispatchers.IO) {
+                                        CarrierConfigManager.refreshCarrierConfig(context, simCard.subId)
+                                    }
+                                    if (refreshed) {
+                                        reload(forceHydrate = false)
+                                        Toast.makeText(
+                                            context,
+                                            R.string.diag_refresh_ok,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            R.string.diag_refresh_failed,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.diag_refresh_failed_detail, e.message ?: ""),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } finally {
+                                    isRefreshingCarrierConfig = false
+                                }
+                            }
+                        }
+                    },
+                    onCopyDiagnosticReport = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(
+                            ClipData.newPlainText("nrfr_diagnostic_report", buildDiagnosticReport())
+                        )
+                        Toast.makeText(context, R.string.diag_report_copied, Toast.LENGTH_SHORT).show()
+                    },
+                    onShareDiagnosticReport = {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.diag_report_subject))
+                            putExtra(Intent.EXTRA_TEXT, buildDiagnosticReport())
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(share, context.getString(R.string.diag_share_report)))
+                        }.onFailure {
+                            Toast.makeText(context, R.string.diag_share_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 )
             }
 
@@ -507,6 +625,33 @@ fun MainScreen(
                 }
             )
 
+            // 7. 方案合并模式
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.merge_mode_title),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(
+                            if (mergeExisting) R.string.merge_mode_merge_desc else R.string.merge_mode_replace_desc
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = mergeExisting,
+                    onCheckedChange = { mergeExisting = it }
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
         }
     }
@@ -563,12 +708,17 @@ fun MainScreen(
             currentCustomEntries = customEntries,
             onDismiss = { showProfilesDialog = false },
             onApplyScenario = { scenario ->
-                if (scenario.countryCode.isNotEmpty()) {
+                if (scenario.countryCode.isNotBlank()) {
                     selectedCountryCode = scenario.countryCode
                     isCustomCountryCode = false
                     customCountryCode = ""
+                } else {
+                    // 场景未指定国家码时明确清空，避免残留上一场景的值
+                    selectedCountryCode = ""
+                    customCountryCode = ""
+                    isCustomCountryCode = false
                 }
-                if (scenario.carrierName.isNotEmpty()) {
+                if (scenario.carrierName.isNotBlank()) {
                     val matched = PresetCarriers.findByDisplayName(scenario.carrierName)
                     if (matched != null) {
                         selectedCarrier = matched
@@ -577,9 +727,15 @@ fun MainScreen(
                         selectedCarrier = PresetCarriers.presets.first { it.isCustom }
                         customCarrierName = scenario.carrierName
                     }
+                } else {
+                    selectedCarrier = null
+                    customCarrierName = ""
                 }
+                selectedFeatures = scenario.featureIds
+                customEntries = emptyList()
+                // 场景预设代表完整意图：保存时完全替换，避免旧场景的国家码/运营商/覆盖项残留
+                mergeExisting = false
                 if (scenario.featureIds.isNotEmpty()) {
-                    selectedFeatures = selectedFeatures + scenario.featureIds
                     isAdvancedExpanded = true
                 }
                 Toast.makeText(
@@ -588,6 +744,8 @@ fun MainScreen(
                     Toast.LENGTH_SHORT
                 ).show()
             },
+            currentMergeExisting = mergeExisting,
+            onMergeExistingChange = { mergeExisting = it },
             onApplyProfile = { profile ->
                 if (profile.countryCode.isBlank()) {
                     selectedCountryCode = ""
@@ -618,6 +776,7 @@ fun MainScreen(
                 }
                 selectedFeatures = profile.featureIds
                 customEntries = profile.customEntries
+                mergeExisting = profile.mergeExisting
                 if (profile.featureIds.isNotEmpty()) {
                     isAdvancedExpanded = true
                 }
@@ -627,6 +786,13 @@ fun MainScreen(
                     Toast.LENGTH_SHORT
                 ).show()
             }
+        )
+    }
+
+    if (showSettingsDialog) {
+        AppSettingsDialog(
+            onDismiss = { showSettingsDialog = false },
+            onSettingsChanged = { ShortcutHelper.refreshDynamicShortcuts(context) }
         )
     }
 
@@ -773,8 +939,13 @@ private fun SimCardSelector(
 @Composable
 private fun CurrentConfigDiagnosticCard(
     simCard: SimCardInfo,
+    backendLabel: String,
+    isRefreshingCarrierConfig: Boolean,
     onOpenNetworkSettings: () -> Unit,
-    onInspectAllConfig: () -> Unit
+    onInspectAllConfig: () -> Unit,
+    onRefreshCarrierConfig: () -> Unit,
+    onCopyDiagnosticReport: () -> Unit,
+    onShareDiagnosticReport: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -817,6 +988,38 @@ private fun CurrentConfigDiagnosticCard(
             DiagnosticRow(
                 label = stringResource(R.string.diag_network_iso),
                 value = simCard.networkCountryIso.ifBlank { "-" }
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_spn),
+                value = simCard.spn.ifBlank { "-" }
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_gid1),
+                value = simCard.gid1.ifBlank { "-" }
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_voice_roaming),
+                value = stringResource(if (simCard.voiceRoaming) R.string.yes else R.string.no)
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_data_roaming),
+                value = stringResource(if (simCard.dataRoaming) R.string.yes else R.string.no)
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_network_type),
+                value = DiagnosticReport.networkTypeLabel(simCard.networkType)
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_backend),
+                value = backendLabel
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_android_version),
+                value = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+            )
+            DiagnosticRow(
+                label = stringResource(R.string.diag_iccid_masked),
+                value = DiagnosticReport.maskIccid(simCard.iccid)
             )
             if (simCard.simOperator.isNotBlank()) {
                 DiagnosticRow(
@@ -885,6 +1088,45 @@ private fun CurrentConfigDiagnosticCard(
                     Text(stringResource(R.string.diag_inspect_all_config))
                 }
             }
+            OutlinedButton(
+                onClick = onRefreshCarrierConfig,
+                enabled = !isRefreshingCarrierConfig,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                if (isRefreshingCarrierConfig) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.diag_refreshing))
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.diag_refresh_carrier_config))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = onCopyDiagnosticReport,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.diag_copy_report), maxLines = 1)
+                }
+                TextButton(
+                    onClick = onShareDiagnosticReport,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.diag_share_report), maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -918,6 +1160,7 @@ private fun configEntryLabel(key: String, value: String): String {
         else -> key
     }
     val displayValue = if (key == SimCardInfo.Key.FEATURES) {
+        val separator = stringResource(R.string.list_separator)
         value.split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -925,7 +1168,7 @@ private fun configEntryLabel(key: String, value: String): String {
                 val resId = CarrierFeatureFlags.byId[id]?.titleRes
                 if (resId != null) stringResource(resId) else id
             }
-            .joinToString("、")
+            .joinToString(separator)
     } else {
         value
     }

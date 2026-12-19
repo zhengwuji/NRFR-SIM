@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+            android:shortcutId="nrfr_open_main"
+            android:enabled="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:shortcutShortLabel="@string/app_name"
+            android:shortcutLongLabel="@string/app_name">
+        <intent
+                android:action="android.intent.action.MAIN"
+                android:targetPackage="${applicationId}"
+                android:targetClass="com.github.nrfr.MainActivity"/>
+    </shortcut>
+    <shortcut
+            android:shortcutId="nrfr_quick_cycle"
+            android:enabled="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:shortcutShortLabel="@string/shortcut_cycle_short"
+            android:shortcutLongLabel="@string/shortcut_cycle_long">
+        <intent
+                android:action="com.github.nrfr.action.SHORTCUT_CYCLE"
+                android:targetPackage="${applicationId}"
+                android:targetClass="com.github.nrfr.service.ShortcutActionActivity"/>
+    </shortcut>
+    <shortcut
+            android:shortcutId="nrfr_quick_reset"
+            android:enabled="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:shortcutShortLabel="@string/shortcut_reset_short"
+            android:shortcutLongLabel="@string/shortcut_reset_long">
+        <intent
+                android:action="com.github.nrfr.action.SHORTCUT_RESET"
+                android:targetPackage="${applicationId}"
+                android:targetClass="com.github.nrfr.service.ShortcutActionActivity"/>
+    </shortcut>
+</shortcuts>
