@@ -393,7 +393,7 @@ function DeviceSelection({devices, onSelect, onRefresh, isLoading = false, activ
                         <input
                             id="wireless-connect-address"
                             type="text"
-                            placeholder="IP:端口（如 192.168.1.5:5555）"
+                            placeholder="IP:端口（如 192.0.2.5:5555）"
                             value={wirelessAddr}
                             onChange={(e) => setWirelessAddr(e.target.value)}
                             className="w-full px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"

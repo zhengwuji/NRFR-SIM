@@ -168,7 +168,7 @@ func TestParseAdbDevicesOutput(t *testing.T) {
 		"List of devices attached\n" +
 		"emulator-5554          device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 device:emu64xa transport_id:1\n" +
 		"R58M12ABCDE            unauthorized usb:1-1 transport_id:2\n" +
-		"192.168.1.5:5555       offline\n" +
+		"192.0.2.5:5555       offline\n" +
 		"ABC123XYZ              device product:SM_S918B model:SM_S918B device:b0q transport_id:3\n" +
 		"\n" +
 		"   \n" +
@@ -194,7 +194,7 @@ func TestParseAdbDevicesOutput(t *testing.T) {
 	}{
 		{"emulator-5554", "device", "sdk_gphone64_x86_64", "sdk_gphone64_x86_64"},
 		{"R58M12ABCDE", "unauthorized", "", ""},
-		{"192.168.1.5:5555", "offline", "", ""},
+		{"192.0.2.5:5555", "offline", "", ""},
 		{"ABC123XYZ", "device", "SM_S918B", "SM_S918B"},
 	}
 	for _, tc := range tests {
@@ -338,12 +338,12 @@ func TestParseSimStatusFromPropsMissingAndAbsent(t *testing.T) {
 
 func TestValidateWirelessAddress(t *testing.T) {
 	valid := []string{
-		"192.168.1.5:5555",
-		"192.168.1.5:37000",
-		"10.0.0.2:1",
+		"192.0.2.5:5555",
+		"192.0.2.5:37000",
+		"198.51.100.2:1",
 		"localhost:5555",
 		"my-phone.local:5555",
-		" 192.168.1.5:5555 ",
+		" 192.0.2.5:5555 ",
 		"[fe80::1]:5555",
 	}
 	for _, addr := range valid {
@@ -354,16 +354,16 @@ func TestValidateWirelessAddress(t *testing.T) {
 
 	invalid := []string{
 		"",
-		"192.168.1.5",
-		"192.168.1.5:",
+		"192.0.2.5",
+		"192.0.2.5:",
 		":5555",
-		"192.168.1.5:abc",
-		"192.168.1.5:0",
-		"192.168.1.5:65536",
-		"192.168.1.5:5555:6666",
-		"adb://192.168.1.5:5555",
-		"http://192.168.1.5:5555",
-		"192.168.1.5:5555 extra",
+		"192.0.2.5:abc",
+		"192.0.2.5:0",
+		"192.0.2.5:65536",
+		"192.0.2.5:5555:6666",
+		"adb://192.0.2.5:5555",
+		"http://192.0.2.5:5555",
+		"192.0.2.5:5555 extra",
 		"host name:5555",
 		"999.1.1.1:5555",
 	}
@@ -383,7 +383,7 @@ func TestValidateWirelessAddress(t *testing.T) {
 	}
 
 	// 明确的中文错误提示
-	err := validateWirelessAddress("192.168.1.5:abc")
+	err := validateWirelessAddress("192.0.2.5:abc")
 	if err == nil || !strings.Contains(err.Error(), "端口") {
 		t.Errorf("expected Chinese port error, got %v", err)
 	}
@@ -404,7 +404,7 @@ func TestWirelessHistoryStore(t *testing.T) {
 	}
 
 	// 记住多个地址，最新置顶、去重
-	for _, addr := range []string{"192.168.1.5:5555", "192.168.1.6:5555", "192.168.1.5:5555"} {
+	for _, addr := range []string{"192.0.2.5:5555", "192.0.2.6:5555", "192.0.2.5:5555"} {
 		if err := app.rememberWirelessEndpoint(addr); err != nil {
 			t.Fatalf("rememberWirelessEndpoint(%q) error: %v", addr, err)
 		}
@@ -416,7 +416,7 @@ func TestWirelessHistoryStore(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("expected 2 unique history entries, got %d: %+v", len(list), list)
 	}
-	if list[0].Address != "192.168.1.5:5555" || list[1].Address != "192.168.1.6:5555" {
+	if list[0].Address != "192.0.2.5:5555" || list[1].Address != "192.0.2.6:5555" {
 		t.Fatalf("unexpected order: %+v", list)
 	}
 	if list[0].LastConnected == "" {
@@ -447,16 +447,16 @@ func TestWirelessHistoryStore(t *testing.T) {
 	app2 := NewApp()
 	app2.cfgDir = tmp
 	list2, err := app2.GetWirelessHistory()
-	if err != nil || len(list2) != 2 || list2[0].Address != "192.168.1.5:5555" {
+	if err != nil || len(list2) != 2 || list2[0].Address != "192.0.2.5:5555" {
 		t.Fatalf("history not persisted across instances: %+v, err=%v", list2, err)
 	}
 
 	// 删除某个地址
-	if err := app2.ForgetWirelessEndpoint("192.168.1.5:5555"); err != nil {
+	if err := app2.ForgetWirelessEndpoint("192.0.2.5:5555"); err != nil {
 		t.Fatalf("forget error: %v", err)
 	}
 	list3, _ := app2.GetWirelessHistory()
-	if len(list3) != 1 || list3[0].Address != "192.168.1.6:5555" {
+	if len(list3) != 1 || list3[0].Address != "192.0.2.6:5555" {
 		t.Fatalf("unexpected history after forget: %+v", list3)
 	}
 
@@ -477,7 +477,7 @@ func TestWirelessHistoryStore(t *testing.T) {
 
 func TestRedactSensitive(t *testing.T) {
 	input := strings.Join([]string{
-		"adb pair 192.168.1.5:37000 123456",
+		"adb pair 192.0.2.5:37000 123456",
 		"password=hunter2 token: abcdef",
 		"--es code 654321",
 		"Bearer eyJhbGciOi.payload.sig",
@@ -501,7 +501,7 @@ func TestRedactSensitive(t *testing.T) {
 		}
 	}
 	// 保留上下文以便排障
-	for _, keep := range []string{"192.168.1.5:37000", "C:\\Users\\***", "***@***", "adb pair"} {
+	for _, keep := range []string{"192.0.2.5:37000", "C:\\Users\\***", "***@***", "adb pair"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("redactSensitive removed useful context %q in:\n%s", keep, got)
 		}
@@ -553,7 +553,7 @@ func TestRingBufferWrapAndCapacity(t *testing.T) {
 
 	// 日志自动脱敏
 	b2 := newRingBuffer(10)
-	b2.add(logLevelError, "adb pair 10.0.0.2:5555 123456 failed password=topsecret")
+	b2.add(logLevelError, "adb pair 198.51.100.2:5555 123456 failed password=topsecret")
 	entries := b2.snapshot()
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
@@ -562,7 +562,7 @@ func TestRingBufferWrapAndCapacity(t *testing.T) {
 	if strings.Contains(msg, "123456") || strings.Contains(msg, "topsecret") {
 		t.Errorf("ring buffer entry not redacted: %s", msg)
 	}
-	if !strings.Contains(msg, "10.0.0.2:5555") {
+	if !strings.Contains(msg, "198.51.100.2:5555") {
 		t.Errorf("ring buffer redaction removed address: %s", msg)
 	}
 
@@ -573,9 +573,9 @@ func TestRingBufferWrapAndCapacity(t *testing.T) {
 }
 
 func TestADBEndpointHelpers(t *testing.T) {
-	host, port, ok := parseADBServerSocket("tcp:192.168.1.9:5038")
-	if !ok || host != "192.168.1.9" || port != 5038 {
-		t.Fatalf("parse tcp:192.168.1.9:5038 = (%q, %d, %v)", host, port, ok)
+	host, port, ok := parseADBServerSocket("tcp:192.0.2.9:5038")
+	if !ok || host != "192.0.2.9" || port != 5038 {
+		t.Fatalf("parse tcp:192.0.2.9:5038 = (%q, %d, %v)", host, port, ok)
 	}
 	host, port, ok = parseADBServerSocket("tcp:[::1]:5039")
 	if !ok || host != "::1" || port != 5039 {

@@ -30,15 +30,15 @@ type wirelessHistoryFile struct {
 func validateWirelessAddress(address string) error {
 	addr := strings.TrimSpace(address)
 	if addr == "" {
-		return errors.New("请输入设备 IP:端口（例如 192.168.1.5:5555）")
+		return errors.New("请输入设备 IP:端口（例如 192.0.2.5:5555）")
 	}
 	if strings.ContainsAny(addr, " \t\r\n") {
-		return errors.New("地址中不能包含空格，格式应为 IP:端口（例如 192.168.1.5:5555）")
+		return errors.New("地址中不能包含空格，格式应为 IP:端口（例如 192.0.2.5:5555）")
 	}
 	lower := strings.ToLower(addr)
 	for _, scheme := range []string{"adb://", "http://", "https://", "tcp:"} {
 		if strings.HasPrefix(lower, scheme) {
-			return errors.New("只需填写 IP:端口，不需要 “" + scheme + "” 前缀（例如 192.168.1.5:5555）")
+			return errors.New("只需填写 IP:端口，不需要 “" + scheme + "” 前缀（例如 192.0.2.5:5555）")
 		}
 	}
 
@@ -52,7 +52,7 @@ func validateWirelessAddress(address string) error {
 	} else {
 		idx := strings.LastIndexByte(addr, ':')
 		if idx < 0 {
-			return errors.New("缺少端口号，地址格式应为 IP:端口（例如 192.168.1.5:5555）")
+			return errors.New("缺少端口号，地址格式应为 IP:端口（例如 192.0.2.5:5555）")
 		}
 		if strings.Count(addr, ":") > 1 {
 			return errors.New("IPv6 地址请使用 [地址]:端口 的形式")
@@ -60,24 +60,24 @@ func validateWirelessAddress(address string) error {
 		host, portStr = addr[:idx], addr[idx+1:]
 	}
 	if strings.TrimSpace(host) == "" {
-		return errors.New("缺少设备 IP 或主机名（例如 192.168.1.5:5555）")
+		return errors.New("缺少设备 IP 或主机名（例如 192.0.2.5:5555）")
 	}
 	for _, r := range host {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
 			r == '.' || r == '-' || r == '_' || r == ':' {
 			continue
 		}
-		return errors.New("设备 IP/主机名包含非法字符，格式应为 IP:端口（例如 192.168.1.5:5555）")
+		return errors.New("设备 IP/主机名包含非法字符，格式应为 IP:端口（例如 192.0.2.5:5555）")
 	}
 	// 纯数字和点组成的 host 必须是合法 IPv4，避免 "999.1.1.1" 这类地址被当主机名放过。
 	if !strings.Contains(host, ":") && isDottedNumericHost(host) {
 		ip := net.ParseIP(host)
 		if ip == nil || ip.To4() == nil {
-			return errors.New("IP 地址格式不正确，请检查" + host + "（例如 192.168.1.5:5555）")
+			return errors.New("IP 地址格式不正确，请检查" + host + "（例如 192.0.2.5:5555）")
 		}
 	}
 	if portStr == "" {
-		return errors.New("缺少端口号，地址格式应为 IP:端口（例如 192.168.1.5:5555）")
+		return errors.New("缺少端口号，地址格式应为 IP:端口（例如 192.0.2.5:5555）")
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port < 1 || port > 65535 {
