@@ -9,3 +9,18 @@
 .cxx
 local.properties
 *.log
+
+# 签名与本地环境配置
+*.jks
+*.keystore
+keystore.properties
+
+# 桌面端构建与依赖
+nrfr-client/frontend/node_modules/
+nrfr-client/build/bin/
+nrfr-client/nrfr-client.exe
+
+# 构建产物与自动生成的发布说明
+dist/
+.kotlin/
+更新内容.md

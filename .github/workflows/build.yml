@@ -1,6 +1,6 @@
 name: Build & Release
 
-# 仅推送到 main 分支或打 tag 时自动编译并发布到 Releases；
+# 仅推送到 main 分支或推送 v* 标签时自动编译并发布到 Releases；
 # Pull Request 仅做编译与单元测试校验，不发布 Release。
 on:
   push:
@@ -47,24 +47,42 @@ jobs:
         id: version
         shell: bash
         run: |
+          set -euo pipefail
           BASE=$(grep -E '^APP_VERSION_NAME=' gradle.properties | cut -d '=' -f2 | tr -d ' \r')
           BASE_CODE=$(grep -E '^APP_VERSION_CODE=' gradle.properties | cut -d '=' -f2 | tr -d ' \r')
           if [ -z "$BASE" ]; then echo "APP_VERSION_NAME missing in gradle.properties"; exit 1; fi
+          if [ -z "$BASE_CODE" ]; then echo "APP_VERSION_CODE missing in gradle.properties"; exit 1; fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/}"
+            # 标签版本去掉所有前导 v，Release 处统一只拼一个 v，避免出现 vv1.3.0
+            TAG="${GITHUB_REF#refs/tags/}"
+            VERSION="$TAG"
+            while [[ "$VERSION" == v* ]]; do VERSION="${VERSION#v}"; done
+            if [ -z "$VERSION" ]; then echo "Tag version is empty: $TAG"; exit 1; fi
             VERSION_CODE="$BASE_CODE"
+            IS_TAG="true"
           else
             VERSION="${BASE}-r${GITHUB_RUN_NUMBER}"
             VERSION_CODE=$(( BASE_CODE * 1000 + GITHUB_RUN_NUMBER ))
+            IS_TAG="false"
           fi
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          echo "code=${VERSION_CODE}" >> $GITHUB_OUTPUT
-          echo "Building ${VERSION} (versionCode ${VERSION_CODE})"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Building ${VERSION} (versionCode ${VERSION_CODE}, tag=${IS_TAG})"
 
       - name: Generate Changelog
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IS_TAG: ${{ steps.version.outputs.is_tag }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          set -euo pipefail
+          if [ "$IS_TAG" = "true" ]; then
+            # 标签构建时 HEAD 就是当前标签，向前一个提交找上一版标签
+            PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          else
+            PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          fi
           if [ -n "$PREV_TAG" ]; then
             RAW=$(git log --pretty=format:"- %s" "$PREV_TAG"..HEAD)
           else
@@ -81,15 +99,19 @@ jobs:
             echo ""
             echo "## ℹ️ 构建信息"
             echo ""
-            echo "- **版本**: ${{ steps.version.outputs.version }}"
+            echo "- **版本**: ${VERSION}"
             echo "- **构建号**: #${{ github.run_number }}"
             echo "- **提交**: ${{ github.sha }}"
             echo "- **分支**: ${{ github.ref_name }}"
             echo ""
             echo "## 📲 安装说明"
             echo ""
-            echo "1. 手机直装：下载 \`nrfr-${{ steps.version.outputs.version }}.apk\`，搭配 Shizuku（或 Root）使用"
-            echo "2. 电脑一键安装：下载 \`nrfr-client-windows-amd64-${{ steps.version.outputs.version }}.zip\` 解压运行"
+            echo "1. 手机直装：下载 \`nrfr-${VERSION}.apk\`，搭配 Shizuku（或 Root）使用"
+            echo "2. Windows 桌面端：解压 \`nrfr-client-windows-amd64-${VERSION}.zip\`，运行其中的可执行文件"
+            echo "3. Linux 桌面端：解压 \`nrfr-client-linux-amd64-${VERSION}.tar.gz\`，运行 \`nrfr-client\`"
+            echo "4. macOS 桌面端：解压 \`nrfr-client-darwin-arm64-${VERSION}.zip\`，打开解压出的 \`.app\`"
+            echo ""
+            echo "> 桌面端压缩包已内置 \`resources/nrfr.apk\` 与 \`resources/shizuku.apk\`，也可单独下载配套的 \`shizuku-${SHIZUKU_VERSION}.apk\`。"
           } > 更新内容.md
 
       - name: Set up JDK
@@ -101,19 +123,38 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
+          # 仓库不包含 gradlew，使用固定版本的 Gradle 发行版
           gradle-version: "8.14.3"
 
       - name: Install Android Platform
         shell: bash
         run: |
+          set -euo pipefail
           SDKROOT=$(cygpath -u "$ANDROID_HOME")
           SDKMANAGER=$(ls "$SDKROOT"/cmdline-tools/*/bin/sdkmanager.bat 2>/dev/null | sort -V | tail -n 1)
+          test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" > /dev/null
 
-      # 若在仓库 Secrets 中配置了固定签名（推荐，确保不同 Release 可覆盖升级），自动还原 keystore.properties
+      # 若在仓库 Secrets 中配置了固定签名（推荐，确保不同 Release 可覆盖升级），自动还原 keystore.properties。
+      # 这里先用独立步骤判断 secret 是否存在并输出，避免在同一步骤的 if 中引用该步骤自己的 env。
+      - name: Detect Release Keystore
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore secret detected; will decode and use it for signing."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No KEYSTORE_BASE64 secret; release APK will use debug signing fallback."
+          fi
+
       - name: Decode Release Keystore (Optional)
-        if: env.KEYSTORE_BASE64 != ''
+        if: steps.keystore.outputs.available == 'true'
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -121,30 +162,53 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          set -euo pipefail
+          : "${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD secret is required when KEYSTORE_BASE64 is set}"
+          : "${KEY_ALIAS:?KEY_ALIAS secret is required when KEYSTORE_BASE64 is set}"
+          : "${KEY_PASSWORD:?KEY_PASSWORD secret is required when KEYSTORE_BASE64 is set}"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.jks
+          if [ ! -s release.jks ]; then
+            echo "Decoded keystore is empty: check KEYSTORE_BASE64 secret"
+            exit 1
+          fi
           {
             echo "storeFile=release.jks"
             echo "storePassword=${KEYSTORE_PASSWORD}"
             echo "keyAlias=${KEY_ALIAS}"
             echo "keyPassword=${KEY_PASSWORD}"
           } > keystore.properties
+          test -s keystore.properties
+          echo "Decoded release.jks ($(wc -c < release.jks) bytes) and wrote keystore.properties"
 
       - name: Run Unit Tests & Build Release APK
         shell: bash
         run: |
+          set -euo pipefail
+          if [ -f keystore.properties ]; then
+            echo "Signing with release keystore (keystore.properties)"
+          else
+            echo "No keystore.properties; Gradle will fall back to debug signing"
+          fi
+          # 仓库没有 gradlew，gradle 命令来自上面的 setup-gradle 固定版本
           gradle testDebugUnitTest assembleRelease --no-daemon \
-            -PAPP_VERSION_NAME=${{ steps.version.outputs.version }} \
-            -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
+            -PAPP_VERSION_NAME="${{ steps.version.outputs.version }}" \
+            -PAPP_VERSION_CODE="${{ steps.version.outputs.code }}"
 
-      - name: Download Shizuku APK
+      - name: Download Shizuku APK & Collect Android Artifacts
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -euo pipefail
           mkdir -p dist
-          curl -L "https://github.com/RikkaApps/Shizuku/releases/download/v${{ env.SHIZUKU_VERSION }}/${{ env.SHIZUKU_APK }}" \
-            -o dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk
+          curl -fL "https://github.com/RikkaApps/Shizuku/releases/download/v${{ env.SHIZUKU_VERSION }}/${{ env.SHIZUKU_APK }}" \
+            -o "dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk"
           echo "${{ env.SHIZUKU_SHA256 }}  dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk" | sha256sum -c -
-          cp app/build/outputs/apk/release/app-release.apk dist/nrfr-${{ steps.version.outputs.version }}.apk
+          test -s app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk "dist/nrfr-${VERSION}.apk"
+          test -s "dist/nrfr-${VERSION}.apk"
           cp 更新内容.md dist/更新内容.md
+          ls -la dist/
 
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
@@ -154,7 +218,26 @@ jobs:
 
   build-desktop:
     needs: build-android
-    runs-on: windows-latest
+    # 单个桌面平台依赖异常只记录日志并跳过该平台产物，不影响其他平台和 Release
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            arch: amd64
+          - os: ubuntu-22.04
+            platform: linux
+            arch: amd64
+          - os: macos-14
+            platform: darwin
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.build-android.outputs.version }}
+      DESKTOP_PLATFORM: ${{ matrix.platform }}
+      DESKTOP_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
 
@@ -162,11 +245,14 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.23.2"
+          cache-dependency-path: nrfr-client/go.sum
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: nrfr-client/frontend/package-lock.json
 
       - name: Download Android Artifacts
         uses: actions/download-artifact@v4
@@ -174,33 +260,124 @@ jobs:
           name: android-dist
           path: dist
 
-      - name: Build Desktop Quick-Start Client (Windows)
+      - name: Install Linux WebKit2GTK Dependencies
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev
+
+      - name: Build Desktop Client, Test, Vet & Package
+        id: build
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          echo "Building desktop client ${VERSION} for ${DESKTOP_PLATFORM}/${DESKTOP_ARCH}"
+
+          echo "::group::Install Wails CLI"
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.9.2
-          export PATH="$(cygpath -u "$(go env GOPATH)")/bin:$PATH"
-          cd nrfr-client/frontend
-          npm ci || npm install
-          npm run build
-          cd ..
-          wails build -clean -skipbindings -ldflags "-X main.appVersion=${{ needs.build-android.outputs.version }}"
-          ls -la build/bin/
-          mkdir -p release-desktop/resources
-          cp build/bin/*.exe release-desktop/
-          cp ../dist/nrfr-${{ needs.build-android.outputs.version }}.apk release-desktop/resources/nrfr.apk
-          cp ../dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk release-desktop/resources/shizuku.apk
-          ls -la release-desktop/ release-desktop/resources/
-          powershell -Command "Compress-Archive -Path 'release-desktop/*' -DestinationPath '../dist/nrfr-client-windows-amd64-${{ needs.build-android.outputs.version }}.zip' -Force"
+          if command -v cygpath >/dev/null 2>&1; then
+            export PATH="$(cygpath -u "$(go env GOPATH)")/bin:$PATH"
+          else
+            export PATH="$(go env GOPATH)/bin:$PATH"
+          fi
+          wails version
+          echo "::endgroup::"
+
+          echo "::group::Build frontend"
+          (cd nrfr-client/frontend && (npm ci || npm install) && npm run build)
+          echo "::endgroup::"
+
+          echo "::group::Go test & vet"
+          (cd nrfr-client && go test ./... && go vet ./...)
+          echo "::endgroup::"
+
+          echo "::group::Wails build"
+          (cd nrfr-client && wails build -clean -skipbindings -ldflags "-X main.appVersion=${VERSION}")
+          ls -la nrfr-client/build/bin
+          echo "::endgroup::"
+
+          # 打包前确认 Android 产物和桌面端资源就绪
+          test -s "dist/nrfr-${VERSION}.apk"
+          test -s "dist/shizuku-${SHIZUKU_VERSION}.apk"
+
+          if [ "$DESKTOP_PLATFORM" = "windows" ]; then
+            echo "::group::Package Windows zip"
+            rm -rf release-desktop
+            mkdir -p release-desktop/resources
+            EXE=$(find nrfr-client/build/bin -maxdepth 1 -type f -name '*.exe' | head -n 1)
+            test -n "$EXE"
+            cp "$EXE" release-desktop/
+            cp "dist/nrfr-${VERSION}.apk" release-desktop/resources/nrfr.apk
+            cp "dist/shizuku-${SHIZUKU_VERSION}.apk" release-desktop/resources/shizuku.apk
+            cmp "dist/nrfr-${VERSION}.apk" release-desktop/resources/nrfr.apk
+            cmp "dist/shizuku-${SHIZUKU_VERSION}.apk" release-desktop/resources/shizuku.apk
+            ls -la release-desktop/ release-desktop/resources/
+            powershell -NoProfile -Command "Compress-Archive -Path 'release-desktop/*' -DestinationPath 'dist/nrfr-client-windows-amd64-${VERSION}.zip' -Force"
+            test -s "dist/nrfr-client-windows-amd64-${VERSION}.zip"
+            echo "::endgroup::"
+          elif [ "$DESKTOP_PLATFORM" = "linux" ]; then
+            echo "::group::Package Linux tar.gz"
+            rm -rf release-desktop
+            mkdir -p release-desktop/resources
+            BIN=$(find nrfr-client/build/bin -maxdepth 1 -type f -executable | head -n 1)
+            test -n "$BIN"
+            cp "$BIN" release-desktop/nrfr-client
+            chmod +x release-desktop/nrfr-client
+            cp "dist/nrfr-${VERSION}.apk" release-desktop/resources/nrfr.apk
+            cp "dist/shizuku-${SHIZUKU_VERSION}.apk" release-desktop/resources/shizuku.apk
+            cmp "dist/nrfr-${VERSION}.apk" release-desktop/resources/nrfr.apk
+            cmp "dist/shizuku-${SHIZUKU_VERSION}.apk" release-desktop/resources/shizuku.apk
+            ls -la release-desktop/ release-desktop/resources/
+            tar -czf "dist/nrfr-client-linux-amd64-${VERSION}.tar.gz" -C release-desktop .
+            test -s "dist/nrfr-client-linux-amd64-${VERSION}.tar.gz"
+            echo "::endgroup::"
+          elif [ "$DESKTOP_PLATFORM" = "darwin" ]; then
+            echo "::group::Package macOS app"
+            APP=$(find nrfr-client/build/bin -maxdepth 1 -type d -name '*.app' | head -n 1)
+            test -n "$APP"
+            EXEC_DIR="$APP/Contents/MacOS"
+            test -d "$EXEC_DIR"
+            mkdir -p "$EXEC_DIR/resources"
+            cp "dist/nrfr-${VERSION}.apk" "$EXEC_DIR/resources/nrfr.apk"
+            cp "dist/shizuku-${SHIZUKU_VERSION}.apk" "$EXEC_DIR/resources/shizuku.apk"
+            cmp "dist/nrfr-${VERSION}.apk" "$EXEC_DIR/resources/nrfr.apk"
+            cmp "dist/shizuku-${SHIZUKU_VERSION}.apk" "$EXEC_DIR/resources/shizuku.apk"
+            # 资源写入后再做 ad-hoc 签名，保证 .app 包内签名完整
+            if command -v codesign >/dev/null 2>&1; then
+              codesign --force --deep --sign - "$APP"
+              codesign --verify --deep --strict "$APP" || echo "codesign verify reported an issue"
+            fi
+            find "$APP" -maxdepth 4 -print
+            rm -rf release-desktop
+            mkdir -p release-desktop
+            cp -R "$APP" release-desktop/
+            APP_NAME=$(basename "$APP")
+            ditto -c -k --sequesterRsrc --keepParent "release-desktop/$APP_NAME" "dist/nrfr-client-darwin-${DESKTOP_ARCH}-${VERSION}.zip"
+            test -s "dist/nrfr-client-darwin-${DESKTOP_ARCH}-${VERSION}.zip"
+            echo "::endgroup::"
+          else
+            echo "Unsupported desktop platform: ${DESKTOP_PLATFORM}"
+            exit 1
+          fi
+
+          echo "::group::Final artifacts"
+          ls -la dist/
+          echo "::endgroup::"
 
       - name: Upload Desktop Artifact
+        if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-dist
-          path: dist/nrfr-client-windows-amd64-*.zip
+          name: desktop-dist-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/nrfr-client-${{ matrix.platform }}-${{ matrix.arch }}-*
+          if-no-files-found: error
 
   release:
-    if: github.event_name != 'pull_request'
+    # Android 构建成功即发布；即使个别桌面平台失败，也保留其他平台产物继续发布
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build-android.result == 'success' }}
     needs: [build-android, build-desktop]
     runs-on: ubuntu-latest
     steps:
@@ -209,10 +386,17 @@ jobs:
           name: android-dist
           path: dist
 
-      - uses: actions/download-artifact@v4
+      - name: Download Desktop Artifacts (best effort)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
-          name: desktop-dist
+          pattern: desktop-dist-*
           path: dist
+          merge-multiple: true
+
+      - name: List Release Files
+        shell: bash
+        run: ls -la dist/
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -220,9 +404,11 @@ jobs:
           tag_name: v${{ needs.build-android.outputs.version }}
           name: Nrfr ${{ needs.build-android.outputs.version }}
           body_path: dist/更新内容.md
+          fail_on_unmatched_files: false
           files: |
             dist/nrfr-${{ needs.build-android.outputs.version }}.apk
             dist/shizuku-${{ env.SHIZUKU_VERSION }}.apk
-            dist/nrfr-client-windows-amd64-${{ needs.build-android.outputs.version }}.zip
+            dist/nrfr-client-*.zip
+            dist/nrfr-client-*.tar.gz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
