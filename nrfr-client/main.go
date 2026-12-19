@@ -21,6 +21,8 @@ func main() {
 		Title:     "Nrfr",
 		Width:     640,
 		Height:    480,
+		MinWidth:  560,
+		MinHeight: 520,
 		Frameless: true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
