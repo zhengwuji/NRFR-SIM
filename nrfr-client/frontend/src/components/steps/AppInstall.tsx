@@ -1,117 +1,117 @@
-import React from 'react';
-import type {AppStatus, DeviceInfo} from '../../types';
+import type {AppStatus, DeviceInfo} from "../../types";
 
-interface Props {
-    device: DeviceInfo;
+interface AppInstallProps {
+    device: DeviceInfo | null;
     appsStatus: AppStatus;
     isLoading: boolean;
-    onInstall: () => void;
-    onUpdate: () => void;
+    onInstall: () => Promise<void> | void;
+    onUpdate: () => Promise<void> | void;
     onNext: () => void;
 }
 
-export const AppInstall: React.FC<Props> = ({device, appsStatus, isLoading, onInstall, onUpdate, onNext}) => {
-    // 只有完全没安装的应用才是必需操作
-    const needsRequiredAction = !appsStatus.shizuku || !appsStatus.nrfr.installed;
-    // 有可更新的应用
+function AppInstall({device, appsStatus, isLoading, onInstall, onUpdate, onNext}: AppInstallProps) {
+    const needsShizuku = !appsStatus.shizuku;
+    const needsNrfr = !appsStatus.nrfr.installed;
+    const needsRequiredAction = needsShizuku || needsNrfr;
     const hasOptionalUpdate = appsStatus.nrfr.installed && appsStatus.nrfr.needUpdate;
-    // 安装完成（不考虑更新状态）
-    const isComplete = appsStatus.shizuku && appsStatus.nrfr.installed;
+    const isComplete = appsStatus.shizuku && appsStatus.nrfr.installed && !appsStatus.nrfr.error && !appsStatus.shizukuError;
+
+    if (isComplete && !hasOptionalUpdate) {
+        return (
+            <div>
+                <h2 className="text-lg font-semibold text-gray-800 mb-1">应用安装</h2>
+                <p className="text-sm text-gray-500 mb-4">安装或更新所需的 Android 应用</p>
+
+                <div className="p-4 bg-green-50 backdrop-blur-sm rounded-lg border border-green-200/70">
+                    <h3 className="font-medium text-green-800 mb-1">所有必需应用已安装完成</h3>
+                    <p className="text-sm text-green-600">可以继续下一步</p>
+                    {appsStatus.nrfr.version && (
+                        <p className="text-xs text-green-700 mt-1">Nrfr 版本：{appsStatus.nrfr.version}</p>
+                    )}
+                </div>
+
+                <button
+                    type="button"
+                    onClick={onNext}
+                    className="w-full mt-6 py-2.5 px-4 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-lg transition-colors"
+                >
+                    继续下一步
+                </button>
+            </div>
+        );
+    }
 
     return (
-        <div className="space-y-4">
-            <h2 className="text-xl font-semibold text-center">安装应用</h2>
-            <div className="text-center text-sm text-gray-600 mb-4">
-                当前设备：{device.model || '未知设备'} ({device.serial})
-            </div>
-            <div className="space-y-2">
-                {!appsStatus.shizuku && (
-                    <div className="p-4 bg-white/50 backdrop-blur-sm rounded-lg flex justify-between items-center">
-                        <span>需要安装 Shizuku</span>
-                        {isLoading && (
-                            <div className="animate-spin">
-                                <svg className="w-4 h-4 text-blue-500" xmlns="http://www.w3.org/2000/svg" fill="none"
-                                     viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                                            strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor"
-                                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                            </div>
-                        )}
-                    </div>
-                )}
-                {!appsStatus.nrfr.installed && (
-                    <div className="p-4 bg-white/50 backdrop-blur-sm rounded-lg flex justify-between items-center">
-                        <span>需要安装 Nrfr</span>
-                        {isLoading && (
-                            <div className="animate-spin">
-                                <svg className="w-4 h-4 text-blue-500" xmlns="http://www.w3.org/2000/svg" fill="none"
-                                     viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                                            strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor"
-                                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                            </div>
-                        )}
-                    </div>
-                )}
-                {isComplete && (
-                    <div className="p-4 bg-green-50 backdrop-blur-sm rounded-lg">
-                        <div className="flex items-center justify-center text-green-600">
-                            <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                                      d="M5 13l4 4L19 7"/>
-                            </svg>
-                            <span>所有必需应用已安装完成</span>
-                        </div>
-                    </div>
-                )}
-                {hasOptionalUpdate && (
-                    <div className="p-4 bg-white/50 backdrop-blur-sm rounded-lg">
-                        <div className="flex justify-between items-center">
-                            <div className="flex items-center">
-                                <svg className="w-5 h-5 mr-2 text-blue-500" fill="none" stroke="currentColor"
-                                     viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                                          d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                                </svg>
-                                <span>发现 Nrfr 新版本可用</span>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </div>
-            <div className="flex flex-col gap-2">
-                {needsRequiredAction && (
-                    <button
-                        className="w-full bg-blue-500/80 hover:bg-blue-600/80 text-white font-medium py-2 px-4 rounded-lg transition-all"
-                        onClick={onInstall}
-                        disabled={isLoading}
-                    >
-                        {isLoading ? '安装中...' : '安装必需应用'}
-                    </button>
-                )}
-                {hasOptionalUpdate && !needsRequiredAction && (
-                    <button
-                        className="w-full bg-blue-500/80 hover:bg-blue-600/80 text-white font-medium py-2 px-4 rounded-lg transition-all"
-                        onClick={onUpdate}
-                        disabled={isLoading}
-                    >
-                        {isLoading ? '更新中...' : '更新到最新版本'}
-                    </button>
-                )}
-                {isComplete && (
-                    <button
-                        className="w-full bg-blue-500/80 hover:bg-blue-600/80 text-white font-medium py-2 px-4 rounded-lg transition-all"
-                        onClick={onNext}
-                        disabled={isLoading}
-                    >
-                        继续下一步 {hasOptionalUpdate ? '(暂不更新)' : ''}
-                    </button>
-                )}
-            </div>
+        <div>
+            <h2 className="text-lg font-semibold text-gray-800 mb-1">应用安装</h2>
+            <p className="text-sm text-gray-500 mb-4">安装或更新所需的 Android 应用</p>
+
+            {needsShizuku && (
+                <div className="p-4 mb-3 bg-white/50 backdrop-blur-sm rounded-lg border border-gray-200/70">
+                    <h3 className="font-medium text-gray-800 mb-1">需要安装 Shizuku</h3>
+                    <p className="text-sm text-gray-500">用于提供 ADB 权限支持，请在手机上授权</p>
+                    {appsStatus.shizukuError && (
+                        <p className="text-xs text-amber-700 mt-1 break-all">上次检测失败：{appsStatus.shizukuError}</p>
+                    )}
+                </div>
+            )}
+
+            {needsNrfr && (
+                <div className="p-4 mb-3 bg-white/50 backdrop-blur-sm rounded-lg border border-gray-200/70">
+                    <h3 className="font-medium text-gray-800 mb-1">需要安装 Nrfr</h3>
+                    <p className="text-sm text-gray-500">用于修改 SIM 卡国家码</p>
+                    {appsStatus.nrfr.error && (
+                        <p className="text-xs text-amber-700 mt-1 break-all">上次检测失败：{appsStatus.nrfr.error}</p>
+                    )}
+                </div>
+            )}
+
+            {hasOptionalUpdate && !needsRequiredAction && (
+                <div className="p-4 mb-3 bg-blue-50 backdrop-blur-sm rounded-lg border border-blue-200/70">
+                    <h3 className="font-medium text-blue-800 mb-1">发现 Nrfr 新版本可用</h3>
+                    <p className="text-sm text-blue-600">
+                        当前版本 {appsStatus.nrfr.version || '未知'}，建议更新到最新版本
+                    </p>
+                    {appsStatus.nrfr.updateError && (
+                        <p className="text-xs text-amber-700 mt-1 break-all">检查更新失败：{appsStatus.nrfr.updateError}</p>
+                    )}
+                </div>
+            )}
+
+            {needsRequiredAction && (
+                <button
+                    type="button"
+                    onClick={() => void onInstall()}
+                    disabled={isLoading}
+                    className="w-full py-2.5 px-4 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-lg transition-colors disabled:bg-gray-300 mb-3"
+                >
+                    {isLoading ? '安装中...' : '安装必需应用'}
+                </button>
+            )}
+
+            {hasOptionalUpdate && (
+                <button
+                    type="button"
+                    onClick={() => void onUpdate()}
+                    disabled={isLoading}
+                    className="w-full py-2.5 px-4 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-lg transition-colors disabled:bg-gray-300 mb-3"
+                >
+                    {isLoading ? '更新中...' : '更新到最新版本'}
+                </button>
+            )}
+
+            {!needsRequiredAction && (
+                <button
+                    type="button"
+                    onClick={onNext}
+                    disabled={isLoading}
+                    className="w-full py-2.5 px-4 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-lg transition-colors disabled:bg-gray-300"
+                >
+                    {hasOptionalUpdate ? '继续下一步 (暂不更新)' : '继续下一步'}
+                </button>
+            )}
         </div>
     );
-};
+}
+
+export default AppInstall;

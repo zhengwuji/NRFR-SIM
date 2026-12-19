@@ -1,98 +1,101 @@
-import React, {useCallback, useEffect, useState} from 'react';
-import type {DeviceInfo} from '../../types';
-import {GetSimStatus, StartNrfr} from '../../../wailsjs/go/main/App';
-import type {main} from '../../../wailsjs/go/models';
+import { useCallback, useEffect, useState } from "react";
+import {GetSimStatus, StartNrfr} from "../../../wailsjs/go/main/App";
+import type {DeviceInfo, SimStatusInfo} from "../../types";
+import {errorMessage} from "../../utils/deviceState";
+import SimManager from "./SimManager";
 
-interface Props {
-    device: DeviceInfo;
+interface CompleteProps {
+    device: DeviceInfo | null;
 }
 
-export const Complete: React.FC<Props> = ({device}) => {
+function Complete({device}: CompleteProps) {
     const [isStarting, setIsStarting] = useState(false);
-    const [simList, setSimList] = useState<main.SimStatusInfo[]>([]);
+    const [simList, setSimList] = useState<SimStatusInfo[]>([]);
     const [loadingSim, setLoadingSim] = useState(false);
+    const [simError, setSimError] = useState('');
     const [error, setError] = useState('');
 
     const loadSimStatus = useCallback(async () => {
-        try {
-            setLoadingSim(true);
-            const list = await GetSimStatus();
-            setSimList(Array.isArray(list) ? list : []);
-        } catch {
+        if (!device) {
             setSimList([]);
+            setSimError('未选择设备，请返回步骤 1 选择设备');
+            return;
+        }
+        setLoadingSim(true);
+        setSimError('');
+        try {
+            const list = await GetSimStatus();
+            setSimList(list || []);
+        } catch (err) {
+            // 不再静默吞错：错误必须展示给用户
+            setSimList([]);
+            setSimError(errorMessage(err) || '读取 SIM 状态失败');
         } finally {
             setLoadingSim(false);
         }
-    }, []);
+    }, [device]);
 
     useEffect(() => {
-        loadSimStatus();
+        void loadSimStatus();
     }, [loadSimStatus]);
 
-    const handleStartNrfr = useCallback(async () => {
+    const handleStartNrfr = async () => {
+        if (isStarting) {
+            return;
+        }
+        setIsStarting(true);
+        setError('');
         try {
-            setIsStarting(true);
-            setError('');
             await StartNrfr();
-        } catch (err: any) {
-            setError(err.message || '启动 Nrfr 失败');
+        } catch (err) {
+            setError(errorMessage(err) || '启动 Nrfr 失败');
         } finally {
             setIsStarting(false);
         }
-    }, []);
+    };
 
     return (
-        <div className="space-y-4">
-            <h2 className="text-xl font-semibold text-center">设置完成</h2>
-            <div className="text-center text-sm text-gray-600 mb-2">
-                当前设备：{device.model || '未知设备'} ({device.serial})
-            </div>
-            <div className="p-4 bg-white/50 backdrop-blur-sm rounded-lg text-center">
-                <div className="text-green-600 font-medium text-lg">✓ 全部完成</div>
-                <div className="text-gray-600 text-sm mt-1">现在可以在手机上使用 Nrfr 修改国家码</div>
+        <div>
+            <div className="text-center mb-6">
+                <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                    <svg className="w-8 h-8 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7"/>
+                    </svg>
+                </div>
+                <h2 className="text-lg font-semibold text-gray-800">设置完成</h2>
+                <p className="text-sm text-gray-500 mt-1">
+                    当前设备：{device ? `${device.model || device.product || '未知设备'} (${device.serial})` : '未选择'}
+                </p>
             </div>
 
-            <div className="p-3 bg-white/50 backdrop-blur-sm rounded-lg space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                    <span className="font-medium text-gray-700">当前 SIM 卡实时状态</span>
-                    <button
-                        type="button"
-                        className="text-xs text-blue-600 hover:underline disabled:opacity-50"
-                        disabled={loadingSim}
-                        onClick={loadSimStatus}
-                    >
-                        {loadingSim ? '读取中...' : '刷新'}
-                    </button>
-                </div>
-                {simList.length === 0 ? (
-                    <div className="text-xs text-gray-500">未读取到 SIM 信息</div>
-                ) : (
-                    simList.map((sim) => (
-                        <div key={sim.slot} className="flex items-center justify-between text-xs py-1 border-t border-gray-200/70">
-                            <span>SIM {sim.slot} ({sim.carrierName || sim.mccMnc || sim.state})</span>
-                            <span className="font-mono text-blue-700">
-                                ISO: {sim.simIso || '-'} / Net: {sim.networkIso || '-'}
-                            </span>
-                        </div>
-                    ))
-                )}
+            <div className="p-4 bg-white/50 backdrop-blur-sm rounded-lg border border-gray-200/70 mb-4">
+                <h3 className="font-medium text-green-800 mb-1">全部完成</h3>
+                <p className="text-sm text-green-600">现在可以在手机上使用 Nrfr 修改国家码，也可以在下方直接从电脑端管理。</p>
             </div>
+
+            <SimManager
+                simList={simList}
+                loading={loadingSim}
+                error={simError}
+                onRefresh={loadSimStatus}
+            />
 
             {error && (
-                <div className="p-3 bg-red-100 text-red-700 rounded-lg text-center text-sm">
+                <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 break-all" role="alert">
                     {error}
                 </div>
             )}
 
-            <div className="space-y-2">
-                <button
-                    className="w-full bg-blue-500/80 hover:bg-blue-600/80 text-white font-medium py-2 px-4 rounded-lg transition-all flex items-center justify-center"
-                    onClick={handleStartNrfr}
-                    disabled={isStarting}
-                >
-                    {isStarting ? '启动中...' : '启动 Nrfr'}
-                </button>
-            </div>
+            <button
+                type="button"
+                onClick={handleStartNrfr}
+                disabled={isStarting || !device}
+                className="w-full mt-6 py-2.5 px-4 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-lg transition-colors disabled:bg-gray-300"
+            >
+                {isStarting ? '正在启动...' : '启动 Nrfr'}
+            </button>
         </div>
     );
-};
+}
+
+export default Complete;
