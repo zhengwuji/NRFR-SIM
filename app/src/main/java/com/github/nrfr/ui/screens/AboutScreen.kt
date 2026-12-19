@@ -34,8 +34,8 @@ fun AboutScreen(onBack: () -> Unit) {
                 @Suppress("DEPRECATION")
                 info.versionCode.toLong()
             }
-            (info.versionName ?: "1.0.0") to code
-        }.getOrDefault("1.1.0" to 0L)
+            (info.versionName ?: "1.3.0") to code
+        }.getOrDefault("1.3.0" to 0L)
     }
 
     Scaffold(

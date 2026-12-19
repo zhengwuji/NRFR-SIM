@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -24,15 +26,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.nrfr.R
+import com.github.nrfr.data.AppSettings
 import com.github.nrfr.data.CarrierFeatureFlags
 import com.github.nrfr.data.CountryPresets
 import com.github.nrfr.data.PresetCarriers
 import com.github.nrfr.data.ProfileStore
+import com.github.nrfr.data.SnapshotStore
+import com.github.nrfr.manager.CarrierConfigDiff
 import com.github.nrfr.manager.CarrierConfigManager
 import com.github.nrfr.model.CarrierProfile
 import com.github.nrfr.model.ConfigEntry
 import com.github.nrfr.model.ConfigValueType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -179,6 +185,7 @@ fun CountryPickerDialog(
             }
         }
     )
+
 }
 
 @Composable
@@ -323,6 +330,7 @@ fun CarrierPickerDialog(
             }
         }
     )
+
 }
 
 @Composable
@@ -353,7 +361,9 @@ fun ProfilesDialog(
     currentCarrierName: String,
     currentFeatureIds: Set<String>,
     currentCustomEntries: List<ConfigEntry>,
+    currentMergeExisting: Boolean,
     onDismiss: () -> Unit,
+    onMergeExistingChange: (Boolean) -> Unit,
     onApplyScenario: (CarrierFeatureFlags.ScenarioPreset) -> Unit,
     onApplyProfile: (CarrierProfile) -> Unit
 ) {
@@ -435,6 +445,29 @@ fun ProfilesDialog(
                         // 保存当前表单为新方案
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.profile_save_merge_mode),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (currentMergeExisting) R.string.merge_mode_merge_desc
+                                        else R.string.merge_mode_replace_desc
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = currentMergeExisting,
+                                onCheckedChange = onMergeExistingChange
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -450,12 +483,13 @@ fun ProfilesDialog(
                                     val trimmed = newProfileName.trim()
                                     if (trimmed.isEmpty()) return@FilledTonalIconButton
                                     val created = CarrierProfile(
-                                        id = "p_${System.currentTimeMillis()}",
+                                        id = CarrierProfile.newId(),
                                         name = trimmed,
                                         countryCode = currentCountryCode.uppercase(),
                                         carrierName = currentCarrierName,
                                         featureIds = currentFeatureIds,
-                                        customEntries = currentCustomEntries
+                                        customEntries = currentCustomEntries,
+                                        mergeExisting = currentMergeExisting
                                     )
                                     profiles = ProfileStore.upsert(context, created)
                                     newProfileName = ""
@@ -593,8 +627,28 @@ fun ProfilesDialog(
                                             val summary = buildList {
                                                 if (profile.countryCode.isNotBlank()) add(profile.countryCode)
                                                 if (profile.carrierName.isNotBlank()) add(profile.carrierName)
-                                                if (profile.featureIds.isNotEmpty()) add("+${profile.featureIds.size} flags")
-                                                if (profile.customEntries.isNotEmpty()) add("+${profile.customEntries.size} custom")
+                                                if (profile.featureIds.isNotEmpty()) {
+                                                    add(
+                                                        context.getString(
+                                                            R.string.profile_summary_flags,
+                                                            profile.featureIds.size
+                                                        )
+                                                    )
+                                                }
+                                                if (profile.customEntries.isNotEmpty()) {
+                                                    add(
+                                                        context.getString(
+                                                            R.string.profile_summary_custom,
+                                                            profile.customEntries.size
+                                                        )
+                                                    )
+                                                }
+                                                add(
+                                                    context.getString(
+                                                        if (profile.mergeExisting) R.string.profile_merge_merge_short
+                                                        else R.string.profile_merge_replace_short
+                                                    )
+                                                )
                                                 if (isTileDefault) add(stringResource(R.string.profile_is_tile))
                                             }.joinToString(" · ")
                                             if (summary.isNotBlank()) {
@@ -631,6 +685,164 @@ fun ProfilesDialog(
     )
 }
 
+@Composable
+fun AppSettingsDialog(
+    onDismiss: () -> Unit,
+    onSettingsChanged: () -> Unit
+) {
+    val context = LocalContext.current
+    var autoReplay by remember { mutableStateOf(AppSettings.isAutoReplayEnabled(context)) }
+    var automationEnabled by remember { mutableStateOf(AppSettings.isAutomationEnabled(context)) }
+    var automationToken by remember { mutableStateOf(AppSettings.getAutomationToken(context)) }
+    var tileTarget by remember { mutableStateOf(AppSettings.getTileTarget(context)) }
+    var tileMode by remember { mutableStateOf(AppSettings.getTileMode(context)) }
+    val lastAutomationResult = remember { AppSettings.getLastAutomationResult(context) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_auto_replay_title),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_auto_replay_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = autoReplay,
+                        onCheckedChange = {
+                            autoReplay = it
+                            AppSettings.setAutoReplayEnabled(context, it)
+                            onSettingsChanged()
+                        }
+                    )
+                }
+
+                HorizontalDivider()
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_automation_title),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_automation_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = automationEnabled,
+                        onCheckedChange = {
+                            automationEnabled = it
+                            AppSettings.setAutomationEnabled(context, it)
+                            onSettingsChanged()
+                        }
+                    )
+                }
+                OutlinedTextField(
+                    value = automationToken,
+                    onValueChange = {
+                        automationToken = it
+                        AppSettings.setAutomationToken(context, it)
+                    },
+                    enabled = automationEnabled,
+                    label = { Text(stringResource(R.string.settings_token_label)) },
+                    supportingText = { Text(stringResource(R.string.settings_token_helper)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (lastAutomationResult.isNotBlank()) {
+                    Text(
+                        text = stringResource(R.string.settings_last_automation),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        text = lastAutomationResult,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    text = stringResource(R.string.settings_tile_title),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        AppSettings.TILE_TARGET_SIM1 to R.string.settings_tile_target_sim1,
+                        AppSettings.TILE_TARGET_SIM2 to R.string.settings_tile_target_sim2,
+                        AppSettings.TILE_TARGET_ALL to R.string.settings_tile_target_all
+                    ).forEach { (value, labelRes) ->
+                        FilterChip(
+                            selected = tileTarget == value,
+                            onClick = {
+                                tileTarget = value
+                                AppSettings.setTileTarget(context, value)
+                                onSettingsChanged()
+                            },
+                            label = { Text(stringResource(labelRes), maxLines = 1) }
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_tile_mode_title),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = tileMode == AppSettings.TILE_MODE_CYCLE,
+                        onClick = {
+                            tileMode = AppSettings.TILE_MODE_CYCLE
+                            AppSettings.setTileMode(context, tileMode)
+                            onSettingsChanged()
+                        },
+                        label = { Text(stringResource(R.string.settings_tile_mode_cycle), maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = tileMode == AppSettings.TILE_MODE_TOGGLE,
+                        onClick = {
+                            tileMode = AppSettings.TILE_MODE_TOGGLE
+                            AppSettings.setTileMode(context, tileMode)
+                            onSettingsChanged()
+                        },
+                        label = { Text(stringResource(R.string.settings_tile_mode_toggle), maxLines = 1) }
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        if (tileMode == AppSettings.TILE_MODE_CYCLE) R.string.settings_tile_mode_cycle_desc
+                        else R.string.settings_tile_mode_toggle_desc
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close))
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpertConfigDialog(
@@ -650,6 +862,12 @@ fun ExpertConfigDialog(
     var systemLoading by remember { mutableStateOf(false) }
     var systemError by remember { mutableStateOf<String?>(null) }
     var systemSearch by remember { mutableStateOf("") }
+    var snapshotBaseline by remember { mutableStateOf(SnapshotStore.load(context, subId)) }
+    var diffOnly by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<List<ConfigEntry>?>(null) }
+    var snapshotMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(tabIndex, subId) {
         if (tabIndex == 1 && systemEntries.isEmpty() && !systemLoading) {
@@ -796,6 +1014,160 @@ fun ExpertConfigDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = !diffOnly,
+                                onClick = { diffOnly = false },
+                                label = { Text(stringResource(R.string.expert_filter_all), maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = diffOnly,
+                                enabled = snapshotBaseline != null,
+                                onClick = { diffOnly = true },
+                                label = { Text(stringResource(R.string.expert_filter_diff_only), maxLines = 1) }
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (snapshotBaseline != null) R.string.expert_snapshot_available
+                                    else R.string.expert_snapshot_missing
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (systemEntries.isNotEmpty()) {
+                                        SnapshotStore.save(context, subId, systemEntries)
+                                        snapshotBaseline = systemEntries
+                                        snapshotMessage = context.getString(R.string.expert_snapshot_saved)
+                                        Toast.makeText(
+                                            context,
+                                            R.string.expert_snapshot_saved,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                enabled = systemEntries.isNotEmpty() && !systemLoading,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Text(stringResource(R.string.expert_snapshot_save), maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val base = snapshotBaseline ?: systemEntries
+                                    if (base.isNotEmpty()) {
+                                        val json = SnapshotStore.exportJson(base)
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("nrfr_carrier_snapshot", json))
+                                        snapshotMessage = context.getString(
+                                            R.string.expert_snapshot_exported,
+                                            base.size
+                                        )
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.expert_snapshot_exported, base.size),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                enabled = (snapshotBaseline ?: systemEntries).isNotEmpty() && !systemLoading,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Text(stringResource(R.string.expert_snapshot_export), maxLines = 1)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val raw = cm.primaryClip
+                                        ?.takeIf { it.itemCount > 0 }
+                                        ?.getItemAt(0)
+                                        ?.coerceToText(context)
+                                        ?.toString()
+                                        .orEmpty()
+                                    runCatching { SnapshotStore.parseSnapshot(raw) }
+                                        .onSuccess { imported ->
+                                            SnapshotStore.save(context, subId, imported)
+                                            snapshotBaseline = imported
+                                            snapshotMessage = context.getString(
+                                                R.string.expert_snapshot_imported,
+                                                imported.size
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(
+                                                    R.string.expert_snapshot_imported,
+                                                    imported.size
+                                                ),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        .onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(
+                                                    R.string.expert_snapshot_import_failed,
+                                                    err.message ?: ""
+                                                ),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                },
+                                enabled = !systemLoading,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Text(stringResource(R.string.expert_snapshot_import), maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val snapshot = snapshotBaseline ?: SnapshotStore.load(context, subId)
+                                    if (snapshot == null) {
+                                        Toast.makeText(
+                                            context,
+                                            R.string.expert_snapshot_none,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        pendingRestore = snapshot
+                                    }
+                                },
+                                enabled = !restoring && !systemLoading,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (restoring) R.string.expert_snapshot_restoring
+                                        else R.string.expert_snapshot_restore
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        snapshotMessage?.let { message ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         when {
                             systemLoading -> Box(
                                 modifier = Modifier
@@ -811,23 +1183,42 @@ fun ExpertConfigDialog(
                                 style = MaterialTheme.typography.bodySmall
                             )
                             else -> {
-                                val filtered = remember(systemEntries, systemSearch) {
+                                val diffMap = remember(systemEntries, snapshotBaseline) {
+                                    snapshotBaseline?.let { baseline ->
+                                        CarrierConfigDiff.diff(baseline, systemEntries).associateBy { it.key }
+                                    } ?: emptyMap()
+                                }
+                                val diffActive = diffOnly && snapshotBaseline != null
+                                val filtered = remember(systemEntries, systemSearch, diffMap, diffActive) {
                                     val q = systemSearch.trim()
-                                    if (q.isEmpty()) systemEntries
-                                    else systemEntries.filter {
-                                        it.key.contains(q, ignoreCase = true) ||
-                                            it.value.contains(q, ignoreCase = true)
+                                    systemEntries.filter { entry ->
+                                        (!diffActive || diffMap.containsKey(entry.key)) &&
+                                            (q.isEmpty() ||
+                                                entry.key.contains(q, ignoreCase = true) ||
+                                                entry.value.contains(q, ignoreCase = true))
                                     }
                                 }
                                 Text(
-                                    text = stringResource(R.string.expert_total_entries, filtered.size),
+                                    text = if (diffActive) {
+                                        stringResource(R.string.expert_diff_entries, filtered.size)
+                                    } else {
+                                        stringResource(R.string.expert_total_entries, filtered.size)
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (diffActive && filtered.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.expert_no_diff),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
                                 LazyColumn(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(max = 300.dp)
+                                        .heightIn(max = 220.dp)
                                 ) {
                                     items(filtered, key = { it.key }) { item ->
                                         ListItem(
@@ -873,4 +1264,70 @@ fun ExpertConfigDialog(
             }
         }
     )
+
+    pendingRestore?.let { snapshot ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text(stringResource(R.string.expert_restore_title)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.expert_restore_warning, snapshot.size),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestore = null
+                        scope.launch {
+                            restoring = true
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    CarrierConfigManager.applyOverrides(
+                                        context = context,
+                                        subId = subId,
+                                        countryCode = "",
+                                        carrierName = "",
+                                        featureIds = emptySet(),
+                                        customEntries = snapshot,
+                                        mergeExisting = false
+                                    )
+                                }
+                            }.onSuccess {
+                                onCustomEntriesChange(snapshot)
+                                systemEntries = snapshot
+                                snapshotBaseline = snapshot
+                                snapshotMessage = context.getString(
+                                    R.string.expert_restore_success,
+                                    snapshot.size
+                                )
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.expert_restore_success, snapshot.size),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        R.string.expert_restore_failed,
+                                        err.message ?: ""
+                                    ),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            restoring = false
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.expert_restore_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 }

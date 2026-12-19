@@ -4,6 +4,7 @@ import android.content.Context
 import com.github.nrfr.model.CarrierProfile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /**
  * 管理用户自定义配置方案（Profile）以及下拉快捷磁贴的默认方案。
@@ -18,22 +19,24 @@ object ProfileStore {
 
     fun loadAll(context: Context): List<CarrierProfile> {
         val raw = prefs(context).getString(KEY_PROFILES, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { CarrierProfile.fromJson(it) }?.let { add(it) }
-                }
-            }
-        }.getOrDefault(emptyList())
+        return parseProfiles(raw)
     }
 
     fun saveAll(context: Context, profiles: List<CarrierProfile>) {
-        val arr = JSONArray().apply {
-            profiles.forEach { put(it.toJson()) }
-        }
-        prefs(context).edit().putString(KEY_PROFILES, arr.toString()).apply()
+        prefs(context).edit().putString(KEY_PROFILES, encodeProfiles(profiles)).apply()
     }
+
+    internal fun encodeProfiles(profiles: List<CarrierProfile>): String =
+        JSONArray().apply { profiles.forEach { put(it.toJson()) } }.toString()
+
+    internal fun parseProfiles(raw: String): List<CarrierProfile> = runCatching {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { CarrierProfile.fromJson(it) }?.let { add(it) }
+            }
+        }
+    }.getOrDefault(emptyList())
 
     fun upsert(context: Context, profile: CarrierProfile): List<CarrierProfile> {
         val list = loadAll(context).toMutableList()
@@ -53,6 +56,7 @@ object ProfileStore {
         if (getTileProfileId(context) == id) {
             setTileProfileId(context, null)
         }
+        OverrideStore.clearBindingsForProfile(context, id)
         return list
     }
 
@@ -73,33 +77,51 @@ object ProfileStore {
         return root.toString(2)
     }
 
-    fun importFromJson(context: Context, jsonText: String): Pair<Int, List<CarrierProfile>> {
+    internal fun generateProfileId(): String = "profile_${UUID.randomUUID()}"
+
+    internal fun parseImportedProfiles(jsonText: String): List<CarrierProfile> {
         val trimmed = jsonText.trim()
         val parsed = mutableListOf<CarrierProfile>()
+        val seenIds = mutableSetOf<String>()
+        fun addProfile(profile: CarrierProfile?) {
+            profile ?: return
+            val uniqueId = if (profile.id.isBlank() || !seenIds.add(profile.id)) {
+                generateProfileId().also { seenIds.add(it) }
+            } else {
+                profile.id
+            }
+            parsed.add(if (uniqueId == profile.id) profile else profile.copy(id = uniqueId))
+        }
         if (trimmed.startsWith("[")) {
             val arr = JSONArray(trimmed)
             for (i in 0 until arr.length()) {
-                arr.optJSONObject(i)?.let { CarrierProfile.fromJson(it) }?.let { parsed.add(it) }
+                addProfile(arr.optJSONObject(i)?.let { CarrierProfile.fromJson(it) })
             }
         } else {
             val root = JSONObject(trimmed)
             val arr = root.optJSONArray("profiles")
             if (arr != null) {
                 for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { CarrierProfile.fromJson(it) }?.let { parsed.add(it) }
+                    addProfile(arr.optJSONObject(i)?.let { CarrierProfile.fromJson(it) })
                 }
             } else {
-                CarrierProfile.fromJson(root)?.let { parsed.add(it) }
+                addProfile(CarrierProfile.fromJson(root))
             }
         }
 
         if (parsed.isEmpty()) {
             throw IllegalArgumentException("JSON 中未找到有效配置方案")
         }
+        return parsed
+    }
 
-        val merged = loadAll(context).toMutableList()
+    internal fun mergeProfiles(
+        existing: List<CarrierProfile>,
+        incoming: List<CarrierProfile>
+    ): Pair<Int, List<CarrierProfile>> {
+        val merged = existing.toMutableList()
         var addedCount = 0
-        for (item in parsed) {
+        for (item in incoming) {
             val idx = merged.indexOfFirst { it.id == item.id }
             if (idx >= 0) {
                 merged[idx] = item
@@ -108,7 +130,13 @@ object ProfileStore {
                 addedCount++
             }
         }
+        return (if (addedCount > 0) addedCount else incoming.size) to merged
+    }
+
+    fun importFromJson(context: Context, jsonText: String): Pair<Int, List<CarrierProfile>> {
+        val parsed = parseImportedProfiles(jsonText)
+        val (count, merged) = mergeProfiles(loadAll(context), parsed)
         saveAll(context, merged)
-        return (if (addedCount > 0) addedCount else parsed.size) to merged
+        return count to merged
     }
 }
