@@ -23,9 +23,8 @@ Xposed、Magisk 等任何第三方框架，仅通过调用系统级接口实现�
 - 🌐 帮助使用海外 SIM 卡获得更好的本地化体验
 - ⚙️ 解决部分应用识别 SIM 卡地区错误的问题
 
-> 💡 **每次代码变更都会通过 GitHub Actions 自动编译 APK 并发布到
-> [Releases](../../releases) 页面**，修改 README 等文档不会触发构建。所有发布版本都会附带中文更新内容，直接下载最新 Release 的
-> `nrfr-*.apk` 安装即可。
+> 💡 **推送到 `main` 或 `v*` 标签都会通过 GitHub Actions 自动编译 APK 与桌面端并发布到
+> [Releases](../../releases) 页面**，修改 README 等文档不会触发构建。所有发布版本都会附带中文更新内容，直接下载最新 Release 对应平台的产物即可。
 
 ## 📱 使用案例
 
@@ -104,7 +103,7 @@ NRFR-SIM 通过调用 Android 系统级 API（CarrierConfigLoader）修改系统
     - 在手机上弹出的授权框中允许 USB 调试
 
 3. **下载并启动快速启动工具**
-    - 从 [Releases](../../releases) 页面下载最新版本的快速启动工具压缩包并解压
+    - 从 [Releases](../../releases) 页面下载对应平台的快速启动工具压缩包（Windows `.zip` / Linux `.tar.gz` / macOS `.zip`）并解压
     - 运行其中的 Nrfr 快速启动工具，工具会自动检测已连接的设备
 
 4. **安装必要组件**
@@ -145,43 +144,94 @@ NRFR-SIM 通过调用 Android 系统级 API（CarrierConfigLoader）修改系统
 
 ## 📦 构建
 
-项目包含手机应用（Android）和快速启动工具（桌面端）两部分。**推送任何代码变更后 GitHub Actions
-会自动构建**，无需手动操作；以下为本地构建方式。
+项目包含手机应用（Android）和快速启动工具（桌面端）两部分。**推送到 `main` 或推送 `v*` 标签后 GitHub Actions
+会自动构建**；Pull Request 仅做编译与单元测试校验，不发布 Release。以下为本地构建方式。
 
 ### 手机应用 (app)
 
+> 仓库不包含 Gradle Wrapper（没有 `gradlew` / `gradlew.bat`），请使用 Android Studio 自带的 Gradle，或本机安装的 Gradle 8.14+ / 9.x（CI 固定使用 Gradle 8.14.3），不要执行不存在的 `./gradlew`。需要 JDK 17+（推荐 21）和 Android SDK（compileSdk 36）。
+
 ```bash
-# 构建 Release 版本（需要 JDK 17+ 和 Android SDK）
-./gradlew assembleRelease
+# 构建 Release 版本
+gradle assembleRelease
 
 # 构建 Debug 版本
-./gradlew assembleDebug
+gradle assembleDebug
+
+# 运行单元测试
+gradle testDebugUnitTest
 ```
 
 > 无签名配置时会自动使用 debug 签名，生成的 release APK 仍可直接安装。
 > 版本号统一在根目录 `gradle.properties` 的 `APP_VERSION_NAME` / `APP_VERSION_CODE` 中维护。
+> 如需正式签名，在仓库根目录放置 `keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）及对应 keystore 文件；CI 可通过 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 四个 Secrets 自动注入并解码。
 
 ### 快速启动工具 (nrfr-client)
 
+桌面端使用 Wails 构建，本地需要 Go 1.23+、Node.js 22+ 以及 Wails CLI（`go install github.com/wailsapp/wails/v2/cmd/wails@v2.9.2`）。
+
+构建前先把两个 APK 放入 `nrfr-client/resources/`，文件名固定为 `nrfr.apk` 与 `shizuku.apk`：
+
 ```bash
-cd nrfr-client/frontend && npm install && cd ..
-wails build
+# 1. 准备桌面端资源（在仓库根目录执行）
+mkdir -p nrfr-client/resources
+cp app/build/outputs/apk/release/app-release.apk nrfr-client/resources/nrfr.apk
+cp /path/to/shizuku-v13.6.0.r1086.2650830c-release.apk nrfr-client/resources/shizuku.apk
+
+# 2. 构建前端并做 Go 静态检查
+cd nrfr-client
+(cd frontend && npm install && npm run build)
+go test ./... && go vet ./...
+
+# 3. 构建桌面端（appVersion 与 gradle.properties 的 APP_VERSION_NAME 保持一致）
+wails build -ldflags "-X main.appVersion=1.3.0"
+
+# 4. 把资源放到可执行文件同级的 resources/ 目录（Windows 示例）
+mkdir -p build/bin/resources
+cp resources/nrfr.apk resources/shizuku.apk build/bin/resources/
 ```
+
+> 桌面端运行时从可执行文件同级的 `resources/nrfr.apk` 与 `resources/shizuku.apk` 读取安装包：只把 APK 放进 `nrfr-client/resources/` 还不够，还需让 `resources/` 与可执行文件一起分发（本地构建放到 `build/bin/resources/`，CI 打出的平台压缩包已自动包含并校验）。`appVersion` 可在本地构建时自行指定，CI 会自动与 `gradle.properties` 的 `APP_VERSION_NAME` 同步注入。
 
 构建完成后，可以在以下位置找到生成的文件：
 
-- 手机应用: `app/build/outputs/apk/`
-- 快速启动工具: `nrfr-client/build/bin/`
+- 手机应用: `app/build/outputs/apk/`（Release：`release/app-release.apk`，Debug：`debug/app-debug.apk`）
+- 快速启动工具: `nrfr-client/build/bin/`（Windows 为 `.exe`，macOS 为 `.app`，Linux 为可执行文件）
 
 ## 🤖 CI 自动编译说明
 
-- **触发条件**：推送到 `main` 分支的代码变更（修改 `*.md`、`docs/` 不会触发）
-- **发布位置**：每次构建自动创建 Release，标签为 `v<版本号>-r<构建号>` 形式
-- **更新内容**：Release 说明由最近的提交记录自动生成（中文），并附安装说明
-- **构建产物**：`nrfr-<版本号>.apk` + 配套的 `shizuku-<版本>.apk`
+- **触发条件**：推送到 `main` 分支的代码变更（修改 `*.md`、`docs/` 不会触发）或推送 `v*` 标签；Pull Request 只做编译与单元测试校验，不发布 Release
+- **版本与标签**：
+  - `main` 分支构建：版本号为 `<APP_VERSION_NAME>-r<构建号>`（如 `1.3.0-r123`），Release 标签为 `v<APP_VERSION_NAME>-r<构建号>`（如 `v1.3.0-r123`）
+  - 推送 `v*` 标签（如 `v1.3.0`）：版本号取标签去掉前导 `v` 后的值，Release 标签统一规范化为单个 `v` 前缀（不会出现 `vv1.3.0`）
+- **更新内容**：Release 说明由上一版 tag 之后的提交记录自动生成（中文），并附各平台安装说明
+- **Android 产物**：`nrfr-<版本号>.apk` + 配套的 `shizuku-<版本>.apk`
+- **桌面端产物**（压缩包内已内置并经校验的 `resources/nrfr.apk`、`resources/shizuku.apk`）：
+  - Windows：`nrfr-client-windows-amd64-<版本号>.zip`
+  - Linux：`nrfr-client-linux-amd64-<版本号>.tar.gz`（运行时需要 GTK3 与 WebKit2GTK 4.0，CI 安装 `libgtk-3-dev libwebkit2gtk-4.0-dev` 构建）
+  - macOS：`nrfr-client-darwin-arm64-<版本号>.zip`（Apple Silicon）
+- **签名**：配置 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 后自动解码并使用正式 release keystore；未配置时安全回退到 debug 签名
+- **容错**：单个桌面平台依赖或构建异常只记录日志并跳过该平台产物，不影响其他平台和 Release
 - 也可在 Actions 页面手动触发（workflow_dispatch）
 
 ## 📋 更新日志
+
+### v1.3.0（2026-12）
+
+**新增功能**
+
+- 开机 / 换卡后按 ICCID 自动重放已保存的配置方案
+- 双卡 / 多方案磁贴与快捷方式，一键切换常用方案
+- 新增自动化广播与 DeepLink 入口
+- 专家模式新增配置 Diff 对比与快照回滚
+- 新增脱敏诊断报告与刷新配置
+- 桌面端新增直控 SIM、无线 ADB 记忆重连与日志导出
+
+**稳定性与修复**
+
+- 修复 Root / Shizuku 并发竞态，优化读写性能
+- 修复打 tag 构建时出现双 `v` 前缀（`vv1.3.0`）的问题；修复 release keystore 解码条件，未配置 Secrets 时安全回退 debug 签名
+- 版本号升级至 `1.3.0`（versionCode 6）；CI 新增 macOS / Linux 桌面端构建，与 Windows 一起发布跨平台压缩包
 
 ### v1.2.0（2026-12）
 
